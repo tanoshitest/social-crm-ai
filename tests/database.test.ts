@@ -1383,4 +1383,91 @@ describe('Marketing editorial and publisher authority (local SQL, no live provid
       ).skip,
     ).toBe(true);
   });
+  it('runs a paused schedule only by explicit run-now and cancels work after role revocation', async () => {
+    const f = await editorialFixture();
+    const schedule = await f.send('schedule.create', {
+      name: 'Paused',
+      template: 'stale_followup',
+      config: { stale_days: 7, max_items: 5 },
+      timezone: 'Asia/Ho_Chi_Minh',
+      interval_minutes: 1440,
+      enabled: false,
+      next_run_at: new Date().toISOString(),
+    });
+    const job = await f.send('schedule.run', { id: schedule.id });
+    const work = await f.runtime('acquire', String(job.job_id));
+    expect(work.lease_token).toBeTruthy();
+    await f.runtime('finish', String(job.job_id), {
+      lease: work.lease_token,
+      output: { completed: true },
+    });
+    const blocked = await f.send('schedule.run', { id: schedule.id });
+    await db.exec('reset role');
+    await db.query("update memberships set role='viewer' where workspace_id=$1 and user_id=$2", [
+      f.workspace,
+      admin,
+    ]);
+    expect((await f.runtime('acquire', String(blocked.job_id))).skip).toBe(true);
+  });
+  it('keeps admitted evidence immutable and prevents changing the kind of a credential', async () => {
+    const f = await editorialFixture();
+    const job = await f.send('plan.research', { id: f.plan.id, version: 1 });
+    await db.exec('reset role');
+    await db.query("update source_items set text='Replaced after admission' where id=$1", [
+      f.source,
+    ]);
+    const work = await f.runtime('acquire', String(job.job_id));
+    const input = work.input as { _snapshot: { sources: { text: string }[] } };
+    expect(input._snapshot.sources[0].text).toBe('Need a CRM');
+    await expect(
+      f.runtime('channel.save', f.channelId, {
+        workspace_id: f.workspace,
+        actor_id: admin,
+        kind: 'replicate',
+        label: 'Wrong type',
+        config: {},
+        masked_key: 'masked',
+        ciphertext: 'mock',
+        nonce: 'mock',
+        key_version: '1',
+      }),
+    ).rejects.toThrow('invalid_changes');
+  });
+  it('deduplicates signed webhook imports and stops them when the credential owner is suspended', async () => {
+    const f = await editorialFixture(),
+      id = crypto.randomUUID();
+    await f.runtime('channel.save', id, {
+      workspace_id: f.workspace,
+      actor_id: admin,
+      kind: 'webhook',
+      label: 'Mock webhook',
+      config: {},
+      masked_key: 'masked',
+      ciphertext: 'mock',
+      nonce: 'mock',
+      key_version: '1',
+    });
+    const payload = {
+      event_id: 'fixture-event-1',
+      batch: {
+        items: [
+          {
+            connector_key: 'webhook',
+            external_namespace: 'fixture-hook',
+            external_id: 'one',
+            text: 'Lead from approved source',
+            observed_at: new Date().toISOString(),
+          },
+        ],
+      },
+    };
+    await f.runtime('webhook.ingest', id, payload);
+    expect((await f.runtime('webhook.ingest', id, payload)).duplicate).toBe(true);
+    await db.exec('reset role');
+    await db.query(
+      "update memberships set status='suspended' where workspace_id=$1 and user_id=$2",
+      [f.workspace, admin],
+    );
+    await expect(f.runtime('webhook.context', id)).rejects.toThrow('permission_denied');
+  });
 });

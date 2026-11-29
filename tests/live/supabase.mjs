@@ -2,11 +2,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import { verifyBrowserCrm } from './browser.mjs';
+import resources from '../../deploy/resources.json' with { type: 'json' };
 const url = process.env.SUPABASE_URL,
   anon = process.env.SUPABASE_ANON_KEY,
   service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const origin = process.env.TEST_APP_ORIGIN ?? 'http://127.0.0.1:5173';
-if (url !== 'https://aovpjmlrmdsrxjxexexu.supabase.co' || !anon || !service)
+const origin = process.env.TEST_APP_ORIGIN ?? resources.staging.origin;
+if (
+  url !== `https://${resources.staging.supabase_ref}.supabase.co` ||
+  resources.staging.supabase_ref === resources.production.supabase_ref ||
+  !anon ||
+  !service
+)
   throw new Error('Explicit staging-only credentials required');
 const runId = randomUUID().slice(0, 8),
   password = randomBytes(32).toString('base64url');

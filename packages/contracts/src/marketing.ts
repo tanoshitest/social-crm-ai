@@ -56,6 +56,12 @@ export const channelInput = z
   })
   .strict()
   .superRefine((x, ctx) => {
+    if (x.kind === 'webhook' && x.secret.length < 32)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['secret'],
+        message: 'Webhook secret must have at least 32 characters',
+      });
     const required =
       x.kind === 'meta_page'
         ? ['page_id', 'graph_version']

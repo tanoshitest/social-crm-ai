@@ -958,6 +958,82 @@ function buildOpenApiPaths() {
       ),
     };
   }
+  result['/marketing/assets'] = {
+    post: {
+      parameters: [
+        {
+          name: 'X-Workspace-Id',
+          in: 'header',
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              required: ['file'],
+              properties: {
+                file: {
+                  type: 'string',
+                  format: 'binary',
+                  description: 'PNG/JPEG/WebP, maximum 8 MiB',
+                },
+              },
+            },
+          },
+        },
+      },
+      responses: { '201': { description: 'Private asset metadata; unapproved until reviewed' } },
+    },
+  };
+  result['/hooks/{id}'] = {
+    servers: [{ url: '/api' }],
+    post: {
+      security: [],
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        {
+          name: 'X-CRM-Timestamp',
+          in: 'header',
+          required: true,
+          schema: { type: 'string', description: 'Unix seconds; five-minute acceptance window' },
+        },
+        {
+          name: 'X-CRM-Signature',
+          in: 'header',
+          required: true,
+          schema: {
+            type: 'string',
+            description: 'Hex HMAC-SHA256 of timestamp + dot + exact UTF-8 body',
+          },
+        },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['event_id', 'items'],
+              properties: {
+                event_id: { type: 'string', pattern: '^[a-zA-Z0-9_:-]{8,100}$' },
+                items: z.toJSONSchema(signalBatch.shape.items),
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        '201': { description: 'Imported or duplicate event' },
+        '401': { description: 'Invalid signature' },
+        '429': { description: 'Rate limited' },
+      },
+    },
+  };
   return result;
 }
 export default app;

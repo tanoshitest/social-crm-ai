@@ -166,6 +166,66 @@ try {
   assert.equal(completed.status, 'succeeded', 'Actual Cloudflare Queue consumption');
   assert.equal((await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length, 1);
   assert.equal((await db('/rest/v1/job_steps?job_id=eq.' + job.job_id))[0].status, 'succeeded');
+  // Exercise the new consumer path without AI, posting or customer records.
+  await db('/rest/v1/crm_cases', 'POST', {
+    workspace_id: workspace,
+    pipeline_id: pipeline,
+    stage_id: stage,
+    case_type: 'sales',
+    title: 'Synthetic stale follow-up',
+    updated_at: new Date(Date.now() - 14 * 86400000).toISOString(),
+  });
+  const command = (body, key = randomUUID()) => app('/marketing/commands', 'POST', body, key);
+  const schedule = await command({
+    action: 'schedule.create',
+    input: {
+      name: 'Queue gate paused schedule',
+      template: 'stale_followup',
+      timezone: 'Asia/Ho_Chi_Minh',
+      interval_minutes: 1440,
+      enabled: false,
+      config: { stale_days: 7, max_items: 5 },
+    },
+  });
+  const manualKey = randomUUID(),
+    runBody = { action: 'schedule.run', id: schedule.id };
+  const marketing = await command(runBody, manualKey);
+  assert.equal((await command(runBody, manualKey)).job_id, marketing.job_id);
+  let marketingJob;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    marketingJob = (await db('/rest/v1/jobs?id=eq.' + marketing.job_id))[0];
+    if (marketingJob.status === 'succeeded') break;
+    assert.ok(
+      ['queued', 'running', 'retry_scheduled'].includes(marketingJob.status),
+      'Unexpected marketing outcome: ' + marketingJob.status + ':' + marketingJob.error_code,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  assert.equal(marketingJob.status, 'succeeded', 'Actual marketing consumer and paused run-now');
+  assert.equal((await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length, 2);
+  assert.equal((await command(runBody, manualKey)).job_id, marketing.job_id);
+  assert.equal((await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length, 2);
+  const image = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const form = new FormData();
+  form.set('file', new Blob([image], { type: 'image/png' }), 'synthetic.png');
+  const upload = await fetch(origin + '/api/v1/marketing/assets', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + session.access_token, 'X-Workspace-Id': workspace },
+    body: form,
+  });
+  assert.equal(upload.status, 201, 'Private R2 upload');
+  const asset = await upload.json();
+  const assetUrl = origin + '/api/v1/marketing/assets/' + asset.id;
+  assert.equal((await fetch(assetUrl)).status, 401, 'Private R2 rejects anonymous access');
+  const download = await fetch(assetUrl, {
+    headers: { Authorization: 'Bearer ' + session.access_token, 'X-Workspace-Id': workspace },
+  });
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), image);
   await app('/bot-keys/' + issued.id + '/revoke', 'POST', {});
   const denied = await fetch(origin + '/api/v1/me', {
     headers: { Authorization: 'Bearer ' + issued.api_key },
@@ -173,7 +233,7 @@ try {
   assert.equal(denied.status, 401);
   passed = true;
   console.log(
-    'PASS real queue execution, Muse REST ingestion, idempotent replay, one activity, revoked key (' +
+    'PASS real queue execution, Muse REST, marketing run-now/replay, private R2, revoked key (' +
       env +
       ')',
   );
