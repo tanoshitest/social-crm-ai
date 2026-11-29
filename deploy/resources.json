@@ -1,4 +1,30 @@
 {
-  "production":{"supabase_ref":"hzwrkpwjcbkgbfougkor","worker":"social-crm-ai","jobs_worker":"social-crm-ai-jobs","queue":"social-crm-ai-production","dlq":"social-crm-ai-production-dlq","r2":"social-crm-ai-production-files"},
-  "staging":{"supabase_ref":"aovpjmlrmdsrxjxexexu","worker":"social-crm-ai-staging","jobs_worker":"social-crm-ai-jobs-staging","queue":"social-crm-ai-staging","dlq":"social-crm-ai-staging-dlq","r2":"social-crm-ai-staging-files"}
+  "production": {
+    "supabase_ref": "hzwrkpwjcbkgbfougkor",
+    "worker": "social-crm-ai",
+    "jobs_worker": "social-crm-ai-jobs",
+    "queue": "social-crm-ai-production",
+    "dlq": "social-crm-ai-production-dlq",
+    "r2": "social-crm-ai-production-files",
+    "origin": "https://social-crm-ai.tanomorivietnam.workers.dev",
+    "jobs_origin": "https://social-crm-ai-jobs.tanomorivietnam.workers.dev",
+    "workflow": "social-crm-ai-marketing",
+    "oauth_kv_title": "social-crm-ai-production-oauth"
+  },
+  "staging": {
+    "supabase_ref": "aovpjmlrmdsrxjxexexu",
+    "worker": "social-crm-ai-staging",
+    "jobs_worker": "social-crm-ai-jobs-staging",
+    "queue": "social-crm-ai-staging",
+    "dlq": "social-crm-ai-staging-dlq",
+    "r2": "social-crm-ai-staging-files",
+    "origin": "https://social-crm-ai-staging.tanomorivietnam.workers.dev",
+    "jobs_origin": "https://social-crm-ai-jobs-staging.tanomorivietnam.workers.dev",
+    "workflow": "social-crm-ai-staging-marketing",
+    "oauth_kv_title": "social-crm-ai-staging-oauth"
+  },
+  "_installation": {
+    "repository": "tanoshitest/social-crm-ai",
+    "cloudflare_account_id": "e1c9ea7b3b808d94a58e3577b15ea6ce"
+  }
 }

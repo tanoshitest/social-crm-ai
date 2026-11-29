@@ -47,6 +47,8 @@ import {
 import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, Modal } from '@crm/ui';
 import { industryPacks, scopes } from '@crm/contracts';
 import { MuseSetup, AnalysisWorkbench } from './muse';
+import { MarketingWorkbench, ChannelManager } from './marketing';
+import { ConnectedBots, OAuthConsent } from './connected-bots';
 import { previewCsv, csvCell } from '@crm/connectors';
 import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
@@ -546,7 +548,9 @@ function WorkspaceApp({
             </div>
           )}
           <main className="workspace-content" key={workspace.id}>
-            {activeModule === 'admin' ? (
+            {location.pathname === '/oauth/consent' && !demo ? (
+              <OAuthConsent runtime={{ demo, session, workspace, notify: setToast }} />
+            ) : activeModule === 'admin' ? (
               <Admin />
             ) : module === 'overview' ? (
               <Overview onNavigate={navigate} />
@@ -1438,10 +1442,10 @@ function Sources() {
       <div className="notice notice-inline">
         <ShieldCheck size={18} />
         <span>
-          Phạm vi dữ liệu là tập nguồn bạn cung cấp. Facebook Pages và Lead Ads đang chờ kiểm chứng
-          quyền.
+          Phạm vi dữ liệu là tập nguồn bạn cung cấp. Quản lý kết nối Page và đồng bộ nguồn trong
+          Tích hợp và Tự động hóa; Lead Ads chưa được hỗ trợ trong bản này.
         </span>
-        <Badge tone="warning">Chưa kết nối Meta</Badge>
+        <Badge tone="warning">Kiểm tra quyền theo kết nối</Badge>
       </div>
       <AnalysisWorkbench
         runtime={r}
@@ -1722,6 +1726,7 @@ function ContentStudio() {
     client = useQueryClient(),
     items = useRows('content_items'),
     versions = useRows('content_versions'),
+    [brandOpen, setBrandOpen] = useState(false),
     [open, setOpen] = useState(false),
     [selected, setSelected] = useState<Row | null>(null),
     [body, setBody] = useState(''),
@@ -1760,6 +1765,19 @@ function ContentStudio() {
           </Button>
         }
       />
+      <div className="marketing-actions">
+        <Button
+          variant="outline"
+          disabled={r.demo || r.workspace.role === 'viewer'}
+          onClick={() => setBrandOpen(true)}
+        >
+          Tạo hồ sơ thương hiệu
+        </Button>
+        <Button variant="outline" onClick={() => location.assign('/automation')}>
+          Mở quy trình marketing
+        </Button>
+      </div>
+      <CreateDialog kind="brand" open={brandOpen} onOpenChange={setBrandOpen} />
       <div className="studio-tabs">
         <span className="selected">
           Tất cả nội dung <Badge>{items.data?.length ?? 0}</Badge>
@@ -1928,6 +1946,7 @@ function Integrations() {
         }
       />
       <h2 className="section-label">KEY AI CỦA BẠN</h2>
+      <ChannelManager runtime={r} />
       <div className="integration-grid">
         {rows.data?.map((row) => (
           <section className="panel connection-card" key={row.id}>
@@ -1986,7 +2005,7 @@ function Integrations() {
             name: 'Facebook Pages',
             description: 'Cần Page token, đúng quyền endpoint và kiểm chứng tài khoản.',
             icon: Contact,
-            status: 'Chưa kết nối',
+            status: 'Quản lý theo từng kết nối',
           },
           {
             name: 'BOT & hệ thống ngoài',
@@ -2139,16 +2158,7 @@ function Developer() {
             BOT không cần gửi workspace ID: server suy ra từ key. Mutation cần thêm Idempotency-Key.
           </p>
         </section>
-        <section className="panel">
-          <div className="panel-title">
-            <h2>MCP & Connected Bots</h2>
-            <Badge tone="warning">Chưa kiểm chứng</Badge>
-          </div>
-          <p className="panel-description">
-            MCP chưa được bật. Các client Muse, Grok Bot, ChatGPT và Claude cần kiểm chứng connect,
-            read, write và revoke theo từng tài khoản.
-          </p>
-        </section>
+        <ConnectedBots runtime={r} />
       </div>
       <section className="panel">
         <div className="panel-title">
@@ -2192,112 +2202,15 @@ function Developer() {
   );
 }
 function Automation() {
-  const r = useRuntime(),
-    rows = useRows('schedules');
-  return (
-    <>
-      <PageHeading
-        eyebrow="CÔNG VIỆC LẶP LẠI"
-        title="Automation"
-        description="Mẫu quy trình có quyền, hạn mức và lịch sử thực thi rõ ràng."
-      />
-      <div className="notice notice-inline">
-        <Workflow size={18} />
-        <span>
-          Chưa bật chạy tự động. Runtime Queues/Workflows và phục hồi cần hoàn tất gate P05/P08.
-        </span>
-        <Badge tone="warning">Chưa khả dụng</Badge>
-      </div>
-      <div className="template-grid">
-        {[
-          {
-            title: 'Từ tín hiệu đến hồ sơ',
-            steps: ['Nguồn dữ liệu', 'Phân loại nhu cầu', 'Tạo hồ sơ CRM'],
-            icon: FolderInput,
-          },
-          {
-            title: 'Nội dung mỗi ngày',
-            steps: ['Tập nguồn theo dõi', 'Brief & hai bản nháp', 'Chờ người duyệt'],
-            icon: Sparkles,
-          },
-          {
-            title: 'Không bỏ lỡ follow-up',
-            steps: ['Hồ sơ quá hạn', 'Tạo công việc', 'Nhắc người phụ trách'],
-            icon: Activity,
-          },
-        ].map((t) => (
-          <section className="panel template-card" key={t.title}>
-            <div className="mini-icon">
-              <t.icon size={22} />
-            </div>
-            <h2>{t.title}</h2>
-            <div className="workflow-steps">
-              {t.steps.map((s, i) => (
-                <div key={s}>
-                  <span>{i + 1}</span>
-                  {s}
-                </div>
-              ))}
-            </div>
-            <Button variant="outline" disabled>
-              <Plus size={15} /> Chờ kích hoạt runtime
-            </Button>
-          </section>
-        ))}
-      </div>
-      <section className="panel">
-        <div className="panel-title">
-          <h2>Lịch đã cấu hình</h2>
-          <Badge>{rows.data?.length ?? 0}</Badge>
-        </div>
-        <EmptyState
-          title="Chưa có lịch đang chạy"
-          description={
-            r.demo
-              ? 'Bản minh họa không thực thi tác vụ.'
-              : 'Lịch chỉ được bật sau khi runtime và quyền kết nối được kiểm chứng.'
-          }
-        />
-      </section>
-    </>
-  );
+  const r = useRuntime();
+  return <MarketingWorkbench runtime={r} />;
 }
+
 function Trends() {
-  const rows = useRows('source_items'),
-    metrics = useRows('metric_snapshots');
-  return (
-    <>
-      <PageHeading
-        eyebrow="HIỂU TẬP NGUỒN CỦA BẠN"
-        title="Xu hướng"
-        description="Nhận định dựa trên nguồn, thời điểm quan sát và mức độ đầy đủ của dữ liệu."
-      />
-      <div className="metrics-grid metrics-three">
-        <div className="metric">
-          <span>Nguồn trong cửa sổ quan sát</span>
-          <strong>{rows.data?.length ?? 0}</strong>
-          <small>Trong 100 bản ghi tải gần nhất</small>
-        </div>
-        <div className="metric">
-          <span>Metric snapshots</span>
-          <strong>{metrics.data?.length ?? 0}</strong>
-          <small>Hai thời điểm trở lên để tính tốc độ</small>
-        </div>
-        <div className="metric">
-          <span>Mức độ kết luận</span>
-          <strong className="text-value">Chưa đủ dữ liệu</strong>
-          <small>Không suy ra trend toàn Facebook</small>
-        </div>
-      </div>
-      <section className="panel">
-        <EmptyState
-          title="Thêm bằng chứng trước khi kết luận"
-          description="Cần tập nguồn phù hợp, cửa sổ thời gian và metric snapshots để đánh giá xu hướng. Số liệu thiếu được giữ trống."
-        />
-      </section>
-    </>
-  );
+  const r = useRuntime();
+  return <MarketingWorkbench runtime={r} initialTab="metrics" />;
 }
+
 function WorkspaceSettings() {
   const r = useRuntime(),
     [open, setOpen] = useState(false),

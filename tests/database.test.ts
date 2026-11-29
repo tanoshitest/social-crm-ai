@@ -17,8 +17,13 @@ beforeAll(async () => {
   await db.exec(
     `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text);grant usage on schema auth to authenticated,service_role;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;create function auth.role() returns text language sql stable as $$select auth.jwt()->>'role'$$;`,
   );
-  for (const file of (await readdir('supabase/migrations')).sort())
-    await db.exec(await readFile('supabase/migrations/' + file, 'utf8'));
+  for (const file of (await readdir('supabase/migrations')).sort()) {
+    try {
+      await db.exec(await readFile('supabase/migrations/' + file, 'utf8'));
+    } catch (error) {
+      throw new Error('Migration ' + file + ': ' + (error as Error).message, { cause: error });
+    }
+  }
   await db.exec(
     `insert into auth.users(id,email) values('${a}','a@example.test'),('${b}','b@example.test'),('${admin}','admin@example.test');insert into public.workspaces(id,name,pack_key) values('${wa}','A','sales'),('${wb}','B','recruitment');insert into public.memberships(workspace_id,user_id,role) values('${wa}','${a}','operator'),('${wb}','${b}','owner');insert into public.platform_admins values('${admin}',now());insert into public.contacts(workspace_id,name) values('${wa}','Contact A'),('${wb}','Contact B');`,
   );
@@ -139,6 +144,79 @@ async function analysisFixture() {
     ).rows[0].result;
   }
   return { ...f, source, connection, payload, key, admit, configure, importBot };
+}
+async function editorialFixture() {
+  const f = await analysisFixture();
+  await identity(admin, 'aal2');
+  const brand = await f.act('brand.create', {
+    name: 'Fixture brand',
+    audience: 'Workspace operators',
+    voice: 'Clear',
+    approved_facts: ['Verified fixture fact'],
+    avoid: ['guaranteed'],
+  });
+  async function send(action: string, payload: unknown, key: string = crypto.randomUUID()) {
+    await identity(admin, 'aal2');
+    return (
+      await db.query<{ result: RowResult }>('select marketing_mutate($1,$2,$3,$4) as result', [
+        f.workspace,
+        action,
+        JSON.stringify(payload),
+        key,
+      ])
+    ).rows[0].result;
+  }
+  async function runtime(action: string, id: string | null = null, payload: unknown = {}) {
+    await serviceIdentity();
+    return (
+      await db.query<{ result: RowResult }>('select trusted_marketing($1,$2,$3) as result', [
+        action,
+        id,
+        JSON.stringify(payload),
+      ])
+    ).rows[0].result;
+  }
+  const channelId = crypto.randomUUID();
+  await runtime('channel.save', channelId, {
+    workspace_id: f.workspace,
+    actor_id: admin,
+    kind: 'meta_page',
+    label: 'Mock Page',
+    config: { page_id: '123', graph_version: 'v27.0' },
+    masked_key: 'masked',
+    ciphertext: 'mock',
+    nonce: 'mock',
+    key_version: '1',
+  });
+  await db.exec('reset role');
+  await db.query("update channel_connections set status='VERIFIED' where id=$1", [channelId]);
+  const input = {
+    title: 'Editorial fixture',
+    goal: 'Evidence based caption',
+    brand_profile_id: brand.id,
+    provider_connection_id: f.connection,
+    source_ids: [f.source],
+  };
+  const plan = await send('plan.create', input);
+  async function read() {
+    await identity(admin, 'aal2');
+    return (await db.query<RowResult>('select * from marketing_plans where id=$1', [plan.id]))
+      .rows[0];
+  }
+  async function finish(action: string, output: unknown) {
+    const p = await read();
+    const j = await send(action, { id: p.id, version: p.version });
+    const work = await runtime('acquire', String(j.job_id));
+    await runtime('start', String(j.job_id), { lease: work.lease_token });
+    await runtime('finish', String(j.job_id), {
+      lease: work.lease_token,
+      output,
+      input_tokens: 10,
+      output_tokens: 10,
+    });
+    return read();
+  }
+  return { ...f, brand, channelId, input, plan, send, runtime, read, finish };
 }
 async function provision(pack: 'education' | 'recruitment' | 'sales' = 'sales') {
   await identity(admin, 'aal2');
@@ -1062,5 +1140,477 @@ describe('Muse durable jobs: local PostgreSQL authority, accounting and replay g
     await f.configure(false);
     expect((await f.importBot('disabled-source')).processing.status).toBe('disabled');
     expect((await jobAction('acquire', first.processing.jobs[0].job_id)).skip).toBe(true);
+  });
+});
+
+describe('Marketing editorial and publisher authority (local SQL, no live provider claims)', () => {
+  it('creates plans idempotently, rejects changed payloads and isolates another workspace', async () => {
+    const f = await editorialFixture(),
+      key = crypto.randomUUID();
+    const p = await f.send('plan.create', f.input, key);
+    expect((await f.send('plan.create', f.input, key)).id).toBe(p.id);
+    await expect(f.send('plan.create', { ...f.input, title: 'Changed' }, key)).rejects.toThrow(
+      'idempotency_conflict',
+    );
+    await identity(b);
+    expect(
+      (await db.query('select id from marketing_plans where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(0);
+    await expect(
+      db.query('select trusted_marketing($1,null,$2)', ['schedule.claim', '{}']),
+    ).rejects.toThrow('permission denied');
+  });
+  it('requires topic approval before writing and binds final approval to checked body and target', async () => {
+    const f = await editorialFixture();
+    await expect(f.send('plan.write', { id: f.plan.id, version: 1 })).rejects.toThrow(
+      'permission_denied',
+    );
+    let p = await f.finish('plan.research', {
+      title: 'CRM topic',
+      angle: 'Evidence',
+      audience: 'Operators',
+      evidence: [{ source_id: f.source, quote: 'Need a CRM' }],
+      missing_facts: [],
+    });
+    expect(p.status).toBe('awaiting_topic');
+    await f.send('plan.approve_topic', { id: p.id, version: p.version });
+    p = await f.finish('plan.write', {
+      title: 'Caption',
+      body: 'Verified fixture fact',
+      source_ids: [f.source],
+    });
+    expect(p.status).toBe('review');
+    await expect(
+      f.send('plan.approve_publish', { id: p.id, version: p.version, channel_id: f.channelId }),
+    ).rejects.toThrow('invalid_changes');
+    const hash = (
+      await db.query<{ checksum: string }>(
+        'select checksum from content_versions where content_item_id=$1',
+        [p.content_item_id],
+      )
+    ).rows[0].checksum;
+    p = await f.finish('plan.check', {
+      claims: [],
+      risks: [],
+      recommendation: 'review',
+      body_checksum: hash,
+    });
+    p = await f.send('plan.approve_publish', {
+      id: p.id,
+      version: p.version,
+      channel_id: f.channelId,
+    });
+    expect(p.status).toBe('approved');
+    const queued = await f.send('plan.schedule', {
+      id: p.id,
+      version: p.version,
+      channel_id: f.channelId,
+      run_at: new Date(Date.now() + 60000).toISOString(),
+    });
+    expect(queued.job_id).toBeTruthy();
+    const changed = await f.act('draft.edit', {
+      id: p.content_item_id,
+      version: 1,
+      body: 'Edited after final approval',
+    });
+    expect(changed).toBeTruthy();
+    await db.exec('reset role');
+    await db.query('update jobs set next_attempt_at=now() where id=$1', [queued.job_id]);
+    expect((await f.runtime('acquire', String(queued.job_id))).skip).toBe(true);
+    expect(
+      (await db.query<{ status: string }>('select status from jobs where id=$1', [queued.job_id]))
+        .rows[0].status,
+    ).toBe('cancelled');
+    const editable = await f.read();
+    expect(editable.status).toBe('review');
+    expect(editable.quality).toBeNull();
+  });
+  it('does not let parallel research requests reserve budget or invoke paid work twice', async () => {
+    const f = await editorialFixture();
+    await f.send('plan.research', { id: f.plan.id, version: 1 });
+    await expect(f.send('plan.research', { id: f.plan.id, version: 1 })).rejects.toThrow(
+      'invalid_changes',
+    );
+    await serviceIdentity();
+    expect(
+      (await db.query('select id from jobs where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(1);
+  });
+  it('records unknown publish outcomes without allowing an automatic second call', async () => {
+    const f = await editorialFixture();
+    let p = await f.finish('plan.research', {
+      title: 'Topic',
+      angle: 'x',
+      audience: 'x',
+      evidence: [],
+      missing_facts: [],
+    });
+    await f.send('plan.approve_topic', { id: p.id, version: p.version });
+    p = await f.finish('plan.write', {
+      title: 'Caption',
+      body: 'Verified fixture fact',
+      source_ids: [f.source],
+    });
+    await identity(admin, 'aal2');
+    const hash = (
+      await db.query<{ checksum: string }>(
+        'select checksum from content_versions where content_item_id=$1',
+        [p.content_item_id],
+      )
+    ).rows[0].checksum;
+    p = await f.finish('plan.check', { body_checksum: hash });
+    await f.send('plan.approve_publish', { id: p.id, version: p.version, channel_id: f.channelId });
+    const job = await f.send('plan.schedule', {
+      id: p.id,
+      version: p.version,
+      channel_id: f.channelId,
+      run_at: new Date().toISOString(),
+    });
+    const work = await f.runtime('acquire', String(job.job_id));
+    await f.runtime('start', String(job.job_id), { lease: work.lease_token });
+    await f.runtime('error', String(job.job_id), {
+      lease: work.lease_token,
+      code: 'provider_timeout',
+      unknown: true,
+      retryable: false,
+    });
+    expect((await f.runtime('acquire', String(job.job_id))).skip).toBe(true);
+    expect(
+      (await db.query<{ status: string }>('select status from jobs where id=$1', [job.job_id]))
+        .rows[0].status,
+    ).toBe('reconciliation_required');
+  });
+  it('commits source import and cursor together and keeps cursor unchanged on a bad batch', async () => {
+    const f = await editorialFixture();
+    const watch = await f.send('watch.create', {
+      label: 'Keywords',
+      channel_id: f.channelId,
+      keywords: ['CRM'],
+      match: 'any',
+    });
+    const job = await f.send('watch.sync', { id: watch.id }),
+      work = await f.runtime('acquire', String(job.job_id));
+    await expect(
+      f.runtime('finish', String(job.job_id), {
+        lease: work.lease_token,
+        batch: { items: [{ text: 'Broken' }] },
+        cursor: 'must-not-advance',
+      }),
+    ).rejects.toThrow();
+    await serviceIdentity();
+    expect(
+      (
+        await db.query<{ cursor: string | null }>('select cursor from source_watches where id=$1', [
+          watch.id,
+        ])
+      ).rows[0].cursor,
+    ).toBeNull();
+    await f.runtime('finish', String(job.job_id), {
+      lease: work.lease_token,
+      batch: {
+        items: [
+          {
+            connector_key: 'bot',
+            external_namespace: 'meta-page:123',
+            external_id: '123_456',
+            text: 'CRM',
+            observed_at: new Date().toISOString(),
+          },
+        ],
+      },
+      cursor: 'committed',
+    });
+    expect(
+      (
+        await db.query<{ cursor: string }>('select cursor from source_watches where id=$1', [
+          watch.id,
+        ])
+      ).rows[0].cursor,
+    ).toBe('committed');
+  });
+  it('allocates exact Sheets rows once across retries and rejects foreign source IDs', async () => {
+    const f = await editorialFixture(),
+      id = crypto.randomUUID();
+    await f.runtime('channel.save', id, {
+      workspace_id: f.workspace,
+      actor_id: admin,
+      kind: 'google_sheets',
+      label: 'Mock Sheet',
+      config: { spreadsheet_id: 'fixture-sheet', sheet: 'CRM' },
+      masked_key: 'masked',
+      ciphertext: 'mock',
+      nonce: 'mock',
+      key_version: '1',
+    });
+    await db.exec('reset role');
+    await db.query("update channel_connections set status='VERIFIED' where id=$1", [id]);
+    const key = crypto.randomUUID(),
+      body = { channel_id: id, source_ids: [f.source] };
+    const one = await f.send('sheets.export', body, key);
+    expect((await f.send('sheets.export', body, key)).job_id).toBe(one.job_id);
+    await serviceIdentity();
+    expect(
+      (
+        await db.query<{ next_sheet_row: number }>(
+          'select next_sheet_row from channel_connections where id=$1',
+          [id],
+        )
+      ).rows[0].next_sheet_row,
+    ).toBe(3);
+    await expect(
+      f.send('sheets.export', { ...body, source_ids: [crypto.randomUUID()] }),
+    ).rejects.toThrow('invalid_evidence');
+  });
+  it('pausing a claimed schedule prevents it from enqueuing another run', async () => {
+    const f = await editorialFixture();
+    const schedule = await f.send('schedule.create', {
+      name: 'Follow-up',
+      template: 'stale_followup',
+      config: { stale_days: 7, max_items: 5 },
+      timezone: 'Asia/Ho_Chi_Minh',
+      interval_minutes: 1440,
+      daily_at: null,
+      enabled: true,
+      next_run_at: new Date(Date.now() - 1000).toISOString(),
+    });
+    const claim = (await f.runtime('schedule.claim')) as unknown as { id: string; lease: string }[];
+    const owned = claim.find((s) => s.id === schedule.id)!;
+    expect(owned).toBeTruthy();
+    await f.send('schedule.pause', { id: schedule.id });
+    expect(
+      (
+        await f.runtime('schedule.enqueue', schedule.id, {
+          lease: owned.lease,
+          next_run_at: new Date(Date.now() + 86400000).toISOString(),
+        })
+      ).skip,
+    ).toBe(true);
+  });
+  it('defers a due schedule during a runtime outage and retains its next run for recovery', async () => {
+    const f = await editorialFixture();
+    const due = new Date(Date.now() - 1000).toISOString();
+    const schedule = await f.send('schedule.create', {
+      name: 'Outage fixture',
+      template: 'stale_followup',
+      config: { stale_days: 7, max_items: 5 },
+      timezone: 'Asia/Ho_Chi_Minh',
+      interval_minutes: 1440,
+      enabled: true,
+      next_run_at: due,
+    });
+    const claim = (await f.runtime('schedule.claim')) as unknown as { id: string; lease: string }[];
+    const own = claim.find((s) => s.id === schedule.id)!;
+    await jobAction('activate', null, { enabled: false });
+    await f.runtime('schedule.enqueue', schedule.id, {
+      lease: own.lease,
+      next_run_at: new Date(Date.now() + 86400000).toISOString(),
+    });
+    await serviceIdentity();
+    const row = (
+      await db.query<{ enabled: boolean; error_code: string; next_run_at: Date }>(
+        'select enabled,error_code,next_run_at from marketing_schedules where id=$1',
+        [schedule.id],
+      )
+    ).rows[0];
+    expect(row.enabled).toBe(true);
+    expect(row.error_code).toBe('runtime_unavailable');
+    expect(new Date(row.next_run_at).toISOString()).toBe(due);
+    await jobAction('activate', null, { enabled: true });
+    const retry = (await f.runtime('schedule.claim')) as unknown as { id: string; lease: string }[];
+    expect(retry.some((s) => s.id === schedule.id)).toBe(true);
+    await f.send('schedule.pause', { id: schedule.id });
+  });
+  it('runs a paused schedule only by explicit run-now and cancels work after role revocation', async () => {
+    const f = await editorialFixture();
+    const schedule = await f.send('schedule.create', {
+      name: 'Paused',
+      template: 'stale_followup',
+      config: { stale_days: 7, max_items: 5 },
+      timezone: 'Asia/Ho_Chi_Minh',
+      interval_minutes: 1440,
+      enabled: false,
+      next_run_at: new Date().toISOString(),
+    });
+    const job = await f.send('schedule.run', { id: schedule.id });
+    const work = await f.runtime('acquire', String(job.job_id));
+    expect(work.lease_token).toBeTruthy();
+    await f.runtime('finish', String(job.job_id), {
+      lease: work.lease_token,
+      output: { completed: true },
+    });
+    const blocked = await f.send('schedule.run', { id: schedule.id });
+    await db.exec('reset role');
+    await db.query("update memberships set role='viewer' where workspace_id=$1 and user_id=$2", [
+      f.workspace,
+      admin,
+    ]);
+    expect((await f.runtime('acquire', String(blocked.job_id))).skip).toBe(true);
+  });
+  it('keeps admitted evidence immutable and prevents changing the kind of a credential', async () => {
+    const f = await editorialFixture();
+    const job = await f.send('plan.research', { id: f.plan.id, version: 1 });
+    await db.exec('reset role');
+    await db.query("update source_items set text='Replaced after admission' where id=$1", [
+      f.source,
+    ]);
+    const work = await f.runtime('acquire', String(job.job_id));
+    const input = work.input as { _snapshot: { sources: { text: string }[] } };
+    expect(input._snapshot.sources[0].text).toBe('Need a CRM');
+    await expect(
+      f.runtime('channel.save', f.channelId, {
+        workspace_id: f.workspace,
+        actor_id: admin,
+        kind: 'replicate',
+        label: 'Wrong type',
+        config: {},
+        masked_key: 'masked',
+        ciphertext: 'mock',
+        nonce: 'mock',
+        key_version: '1',
+      }),
+    ).rejects.toThrow('invalid_changes');
+  });
+  it('deduplicates signed webhook imports and stops them when the credential owner is suspended', async () => {
+    const f = await editorialFixture(),
+      id = crypto.randomUUID();
+    await f.runtime('channel.save', id, {
+      workspace_id: f.workspace,
+      actor_id: admin,
+      kind: 'webhook',
+      label: 'Mock webhook',
+      config: {},
+      masked_key: 'masked',
+      ciphertext: 'mock',
+      nonce: 'mock',
+      key_version: '1',
+    });
+    const payload = {
+      event_id: 'fixture-event-1',
+      batch: {
+        items: [
+          {
+            connector_key: 'webhook',
+            external_namespace: 'fixture-hook',
+            external_id: 'one',
+            text: 'Lead from approved source',
+            observed_at: new Date().toISOString(),
+          },
+        ],
+      },
+    };
+    await f.runtime('webhook.ingest', id, payload);
+    expect((await f.runtime('webhook.ingest', id, payload)).duplicate).toBe(true);
+    await db.exec('reset role');
+    await db.query(
+      "update memberships set status='suspended' where workspace_id=$1 and user_id=$2",
+      [f.workspace, admin],
+    );
+    await expect(f.runtime('webhook.context', id)).rejects.toThrow('permission_denied');
+  });
+});
+
+describe('OAuth consent and domain grant authority', () => {
+  async function oauth(action: string, id: string, payload: unknown = {}) {
+    await serviceIdentity();
+    return (
+      await db.query<{ result: RowResult }>('select trusted_oauth($1,$2,$3) as result', [
+        action,
+        id,
+        JSON.stringify(payload),
+      ])
+    ).rows[0].result;
+  }
+  async function request(digest: string) {
+    await oauth('request.create', digest, {
+      ip_digest: crypto.randomUUID(),
+      client_name: 'Client fixture',
+      request: {
+        clientId: 'client-fixture',
+        redirectUri: 'https://client.example.test/callback',
+        resource: 'https://crm.example.test/mcp',
+        scope: ['cases:read', 'content:draft'],
+        responseType: 'code',
+      },
+    });
+  }
+  async function consent(digest: string, workspace: string, scopes: string[]) {
+    await identity(admin, 'aal2');
+    return (
+      await db.query<{ result: RowResult }>('select oauth_consent($1,$2,$3,true) as result', [
+        digest,
+        workspace,
+        scopes,
+      ])
+    ).rows[0].result;
+  }
+  it('consumes consent once, rejects extra scopes and immediately blocks revoked domain context', async () => {
+    const f = await provision(),
+      digest = crypto.randomUUID();
+    await request(digest);
+    await expect(consent(digest, wb, ['cases:read'])).rejects.toThrow('permission_denied');
+    await expect(consent(digest, f.workspace, ['content:approve'])).rejects.toThrow(
+      'permission_denied',
+    );
+    const accepted = await consent(digest, f.workspace, ['content:draft']);
+    const g = accepted.grant as { id: string; key_id: string; bot_account_id: string };
+    await expect(consent(digest, f.workspace, ['content:draft'])).rejects.toThrow('not_found');
+    await oauth('activate', g.id);
+    const context = {
+      resource: 'https://crm.example.test/mcp',
+      client_id: 'client-fixture',
+      user_id: admin,
+    };
+    expect((await oauth('access', g.id, context)).id).toBe(g.id);
+    await expect(
+      oauth('access', g.id, { ...context, resource: 'https://other.example.test/mcp' }),
+    ).rejects.toThrow('unauthorized');
+    await expect(
+      oauth('access', g.id, { ...context, client_id: 'another-client' }),
+    ).rejects.toThrow('unauthorized');
+    await identity(b);
+    expect((await db.query('select id from oauth_grants where id=$1', [g.id])).rows).toHaveLength(
+      0,
+    );
+    await identity(admin, 'aal2');
+    await db.query('select oauth_revoke($1)', [g.id]);
+    await expect(oauth('access', g.id, context)).rejects.toThrow('unauthorized');
+    await expect(
+      db.query("select crm_mutate($1,$2,'bot',$3,'draft.create',$4,$5,$6)", [
+        f.workspace,
+        g.bot_account_id,
+        g.key_id,
+        JSON.stringify({ title: 'Blocked', body: 'Blocked', source_ids: [] }),
+        crypto.randomUUID(),
+        'a'.repeat(64),
+      ]),
+    ).rejects.toThrow('unauthorized');
+  });
+  it('blocks already issued context when membership changes and rejects expired consent', async () => {
+    const f = await provision(),
+      digest = crypto.randomUUID();
+    await request(digest);
+    const g = (await consent(digest, f.workspace, ['cases:read'])).grant as { id: string };
+    await oauth('activate', g.id);
+    await db.exec('reset role');
+    await db.query(
+      "update memberships set status='suspended' where workspace_id=$1 and user_id=$2",
+      [f.workspace, admin],
+    );
+    await expect(
+      oauth('access', g.id, {
+        resource: 'https://crm.example.test/mcp',
+        client_id: 'client-fixture',
+        user_id: admin,
+      }),
+    ).rejects.toThrow('unauthorized');
+    const expired = crypto.randomUUID();
+    await request(expired);
+    await db.exec('reset role');
+    await db.query(
+      "update private.oauth_requests set expires_at=now()-interval '1 second' where digest=$1",
+      [expired],
+    );
+    const other = await provision();
+    await expect(consent(expired, other.workspace, ['cases:read'])).rejects.toThrow('not_found');
   });
 });

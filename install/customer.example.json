@@ -1,0 +1,14 @@
+{
+  "repository": "your-company/social-crm-ai",
+  "cloudflare_account_id": "REPLACE_WITH_32_HEX_ACCOUNT_ID",
+  "workers_subdomain": "your-company",
+  "app_prefix": "customer-crm",
+  "staging": {
+    "supabase_ref": "REPLACE_WITH_STAGING_PROJECT_REF",
+    "origin": "https://customer-crm-staging.your-company.workers.dev"
+  },
+  "production": {
+    "supabase_ref": "REPLACE_WITH_PRODUCTION_PROJECT_REF",
+    "origin": "https://customer-crm.your-company.workers.dev"
+  }
+}

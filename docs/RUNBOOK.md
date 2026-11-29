@@ -31,3 +31,14 @@ Chọn chính sách backup/PITR của Supabase theo plan tài khoản. Restore v
 ## Blockers trước go-live
 
 Branch protection bị giới hạn gói GitHub hiện tại; cấu hình SMTP/custom domain nếu dùng; kích hoạt và MFA admin thật; live source và AI key/model; queue/outbox/retry/DLQ; Workflows scheduler; OAuth/MCP client; pilot ba ngành; load/security review; backup/restore drill. Token CI và BOT REST roundtrip đã kiểm chứng. Các module chưa đạt gate giữ tắt và không công bố hỗ trợ.
+
+## Marketing, media và OAuth
+
+- Luồng và credential: [CUSTOMER_GUIDE.md](CUSTOMER_GUIDE.md), [API_INTEGRATION.md](API_INTEGRATION.md). Connection test đọc thông tin tài khoản không chứng minh đã có quyền publish/Insights hoặc model video nhận đúng reference schema.
+- Approval gắn checksum, version, target và expiry. Khi đổi nội dung/media, chạy kiểm tra và duyệt lại; không sửa SQL để ép queued job vượt approval. Video có external ID chỉ poll; không tạo prediction mới để xử lý job chậm.
+- Job `reconciliation_required`: dừng lịch liên quan, đối chiếu request/remote ID và bill với người sở hữu credential. Super admin có AAL2 và quyền Owner/Admin workspace ghi actual units, kết luận và ghi chú đối soát. Không đoán 0 usage để giải phóng quota. Kết quả chưa rõ không tự retry thao tác tính phí/đăng bài.
+- Scheduler ghi thời điểm UTC và múi giờ IANA; bỏ các lượt đã lỡ, không chạy dồn. Lịch pause không enqueue tự động; Run now là hành động riêng có audit. Trước khi nghỉ dịch vụ, pause lịch và hủy plan chưa đăng.
+- Xem Queues backlog/DLQ, job age/error codes, Cron heartbeat, Workflow instances chờ topic approval, R2 dung lượng và KV usage. Workflows đọc lại approval DB; event không tự cấp quyền. CI release gate dùng fixture, không thay theo dõi production liên tục.
+- OAuth: Connected Bots revoke là trạng thái DB có hiệu lực ngay với token đã cấp/refresh/job chưa chạy. KV namespace phải riêng môi trường. Không xóa namespace để rotate một client. Request consent hết hạn 10 phút, token 1 giờ, grant/refresh 7 ngày. Metadata đăng ký client do client cung cấp, không coi tên/logo là xác minh danh tính.
+- Backup media R2 với metadata/checksums, database và đủ vault key versions. OAuth grant có thể cấp lại; không dùng KV backup thay DB/vault. Restore vào resources thử nghiệm riêng, giữ lịch/publish tắt cho đến khi kiểm tra xong để tránh đăng lại.
+- Fixtures phát hành chỉ là workspace tổng hợp bị suspend và user bị ban sau gate; file PNG thử vài byte giữ private cùng workspace fixture, không chứa dữ liệu khách. Nếu dọn, đối chiếu đúng workspace/prefix và quy trình retention trước khi xóa.

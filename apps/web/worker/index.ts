@@ -11,11 +11,15 @@ import {
   cursorEncode,
 } from '@crm/domain';
 import { databaseError, mutate } from '@crm/domain/database';
+import { machineClient } from '@crm/domain/trusted-machine-repository';
 import { manifests, csvCell } from '@crm/connectors';
 import {
   caseInput,
   analysisInput,
   processingInput,
+  channelInput,
+  marketingCommand,
+  webhookSignature,
   casePatch,
   contactInput,
   contactPatch,
@@ -39,6 +43,8 @@ import {
   uuid,
 } from '@crm/contracts';
 import { authenticate } from './auth';
+import { mountMarketing, mountMarketingWebhook } from './marketing';
+import { mountOAuthPublic, mountOAuthAuthenticated } from './oauth';
 import { JobsRepository, dispatchJobs } from '@crm/domain/jobs-repository';
 import { caseSort, caseCursorDecode, caseCursorEncode } from './pagination';
 import { requirePlatformAdmin, inviteUser, activationLink } from './auth-admin';
@@ -103,7 +109,8 @@ app.use(
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:'],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'", 'https://*.supabase.co', 'wss://*.supabase.co'],
       frameAncestors: ["'none'"],
       objectSrc: ["'none'"],
@@ -112,14 +119,13 @@ app.use(
     crossOriginEmbedderPolicy: false,
   }),
 );
-app.use(
-  '/api/*',
+app.use('/api/*', (c, next) =>
   bodyLimit({
-    maxSize: 262144,
+    maxSize: c.req.path === '/api/v1/marketing/assets' ? 9 * 1024 * 1024 : 262144,
     onError: () => {
       throw new AppError(413, 'body_too_large', 'Request tối đa 256 KB.');
     },
-  }),
+  })(c, next),
 );
 app.get('/api/health', (c) =>
   c.json({
@@ -143,8 +149,26 @@ app.get('/api/config', (c) =>
     releaseReady: false,
   }),
 );
+app.get('/api/release', async (c) => {
+  if (!c.env.SUPABASE_URL || !c.env.SUPABASE_SERVICE_ROLE_KEY) return c.json({ verified: false });
+  const { data, error } = await machineClient(c.env as Required<Env>)
+    .from('release_receipts')
+    .select('sha,run_id,verified_at')
+    .eq('environment', c.env.APP_ENV)
+    .maybeSingle();
+  databaseError(error);
+  return c.json({
+    verified: !!data && data.sha === c.env.RELEASE_SHA,
+    environment: c.env.APP_ENV,
+    ...data,
+  });
+});
 app.get('/api/v1/openapi.json', (c) => c.json(openapi));
+mountOAuthPublic(app);
 app.use('/api/v1/*', authenticate);
+mountOAuthAuthenticated(app);
+mountMarketing(app);
+mountMarketingWebhook(app);
 app.use('/api/admin/*', authenticate);
 app.get('/api/v1/workspaces', async (c) => {
   if (c.get('machine'))
@@ -176,9 +200,24 @@ app.get('/api/v1/capabilities', async (c) => {
     connectors: manifests,
     job_types: enabled ? ['source.analyze', 'crm.create_activity'] : [],
     jobs: { enabled, reason: enabled ? null : 'Chờ kích hoạt runtime' },
-    mcp: { status: 'UNVERIFIED', enabled: false },
-    automation: { enabled: false, reason: 'P08 runtime chưa được kiểm chứng' },
-    publishing: { enabled: false },
+    mcp: {
+      status: 'UNVERIFIED',
+      enabled: !!c.env.OAUTH_KV,
+      auth: 'oauth2-pkce',
+      client_verification_required: true,
+    },
+    automation: {
+      enabled,
+      workflows_bound: !!c.env.MARKETING_FLOW,
+      api: '/api/v1/marketing/commands',
+      human_approval_required: true,
+    },
+    publishing: {
+      enabled,
+      account_verification_required: true,
+      manual_groups_only: true,
+      media_storage_bound: !!c.env.MEDIA_BUCKET,
+    },
   });
 });
 app.get('/api/v1/cases', async (c) => {
@@ -759,13 +798,6 @@ app.post('/api/admin/workspaces/:id/members/:userId/activation', async (c) =>
 app.all('/api/*', () => {
   throw new AppError(404, 'not_found', 'API không tồn tại.');
 });
-app.all('/mcp', () => {
-  throw new AppError(
-    503,
-    'capability_unavailable',
-    'MCP chưa được bật; cần hoàn tất kiểm chứng P09.',
-  );
-});
 app.all('/.well-known/*', () => {
   throw new AppError(404, 'not_found', 'Chưa cấu hình discovery.');
 });
@@ -812,6 +844,8 @@ const openapi = {
       JobInput: z.toJSONSchema(jobInput),
       AnalysisInput: z.toJSONSchema(analysisInput),
       ProcessingInput: z.toJSONSchema(processingInput),
+      ChannelInput: z.toJSONSchema(channelInput),
+      MarketingCommand: z.toJSONSchema(marketingCommand),
       WorkspaceInput: z.toJSONSchema(workspaceInput),
       InviteInput: z.toJSONSchema(inviteInput),
       AdminMemberInput: z.toJSONSchema(adminMemberInput),
@@ -825,6 +859,12 @@ function buildOpenApiPaths() {
   const routes: [string, string, string | null][] = [
     ['/me', 'get', null],
     ['/capabilities', 'get', null],
+    ['/marketing', 'get', null],
+    ['/marketing/commands', 'post', 'MarketingCommand'],
+    ['/marketing/plans/{id}', 'get', null],
+    ['/marketing/channels', 'post', 'ChannelInput'],
+    ['/marketing/channels/{id}/{action}', 'post', null],
+    ['/marketing/assets/{id}', 'get', null],
     ['/cases', 'get', null],
     ['/cases', 'post', 'CaseInput'],
     ['/cases/{id}', 'patch', 'CasePatch'],
@@ -878,6 +918,13 @@ function buildOpenApiPaths() {
         required: true,
         schema: { type: 'string', enum: Object.keys(catalogSchemas) },
       });
+    if (path.includes('{action}'))
+      parameters.push({
+        name: 'action',
+        in: 'path',
+        required: true,
+        schema: { type: 'string', enum: ['test', 'disable'] },
+      });
     if (
       schema &&
       [
@@ -891,6 +938,7 @@ function buildOpenApiPaths() {
         'DomainInput',
         'ActivityInput',
         'AnalysisInput',
+        'MarketingCommand',
       ].includes(schema)
     )
       parameters.push({
@@ -927,6 +975,83 @@ function buildOpenApiPaths() {
       ),
     };
   }
+  result['/marketing/assets'] = {
+    post: {
+      parameters: [
+        {
+          name: 'X-Workspace-Id',
+          in: 'header',
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              required: ['file'],
+              properties: {
+                file: {
+                  type: 'string',
+                  format: 'binary',
+                  description: 'PNG/JPEG/WebP, maximum 8 MiB',
+                },
+              },
+            },
+          },
+        },
+      },
+      responses: { '201': { description: 'Private asset metadata; unapproved until reviewed' } },
+    },
+  };
+  result['/hooks/{id}'] = {
+    servers: [{ url: '/api' }],
+    post: {
+      security: [],
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        {
+          name: 'X-CRM-Timestamp',
+          in: 'header',
+          required: true,
+          schema: { type: 'string', description: 'Unix seconds; five-minute acceptance window' },
+        },
+        {
+          name: 'X-CRM-Signature',
+          in: 'header',
+          required: true,
+          schema: {
+            ...z.toJSONSchema(webhookSignature),
+            description:
+              'sha256= followed by hex HMAC-SHA256 of timestamp + dot + exact UTF-8 body',
+          },
+        },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['event_id', 'items'],
+              properties: {
+                event_id: { type: 'string', pattern: '^[a-zA-Z0-9_:-]{8,100}$' },
+                items: z.toJSONSchema(signalBatch.shape.items),
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        '201': { description: 'Imported or duplicate event' },
+        '401': { description: 'Invalid signature' },
+        '429': { description: 'Rate limited' },
+      },
+    },
+  };
   return result;
 }
 export default app;

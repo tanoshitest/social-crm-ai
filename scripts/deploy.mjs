@@ -51,12 +51,52 @@ for (const queue_name of [resources.queue, resources.dlq]) {
     await queueRequest('', { queue_name });
 }
 const producers = [{ binding: 'JOB_QUEUE', queue: resources.queue }];
+const accountBase = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}`;
+async function accountRequest(path, body) {
+  const r = await fetch(accountBase + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN,
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json();
+  if (!r.ok || !data.success)
+    throw new Error(
+      'Cloudflare resource provisioning failed: ' +
+        path +
+        ', HTTP ' +
+        r.status +
+        ', codes ' +
+        (data.errors ?? []).map((e) => e.code).join(','),
+    );
+  return data;
+}
+const buckets = await accountRequest('/r2/buckets');
+if (!buckets.result.buckets.some((b) => b.name === resources.r2))
+  await accountRequest('/r2/buckets', { name: resources.r2 });
+const r2_buckets = [{ binding: 'MEDIA_BUCKET', bucket_name: resources.r2 }];
+const namespaces = [];
+for (let page = 1; ; page++) {
+  const result = await accountRequest('/storage/kv/namespaces?per_page=100&page=' + page);
+  namespaces.push(...result.result);
+  if (result.result.length < 100) break;
+}
+const kvTitle = resources.oauth_kv_title;
+if (!kvTitle) throw new Error('Missing environment-specific OAuth KV mapping');
+let oauthKv = namespaces.find((n) => n.title === kvTitle);
+if (!oauthKv) oauthKv = (await accountRequest('/storage/kv/namespaces', { title: kvTitle })).result;
+const workflowName = resources.workflow ?? resources.worker + '-marketing';
 const jobsConfig = {
   name: resources.jobs_worker,
   main: './src/index.ts',
   compatibility_date: '2025-11-28',
   compatibility_flags: ['nodejs_compat'],
   workers_dev: true,
+  preview_urls: false,
+  r2_buckets,
+  workflows: [{ binding: 'MARKETING_FLOW', name: workflowName, class_name: 'MarketingWorkflow' }],
   observability: { enabled: true },
   vars: {
     APP_ENV: target,
@@ -97,6 +137,16 @@ const builtConfig = JSON.parse(
 );
 builtConfig.name = resources.worker;
 builtConfig.queues = { producers };
+builtConfig.r2_buckets = r2_buckets;
+builtConfig.kv_namespaces = [{ binding: 'OAUTH_KV', id: oauthKv.id }];
+builtConfig.workflows = [
+  {
+    binding: 'MARKETING_FLOW',
+    name: workflowName,
+    class_name: 'MarketingWorkflow',
+    script_name: resources.jobs_worker,
+  },
+];
 builtConfig.vars = {
   APP_ENV: target,
   RELEASE_SHA: process.env.RELEASE_SHA,
@@ -123,4 +173,8 @@ await run(
 await run(['--filter', '@crm/web', 'exec', 'wrangler', 'deploy', '--config', configPath]);
 console.log('App deployed from reviewed build at ' + process.env.RELEASE_SHA);
 await run(['smoke']);
+if (target === 'staging') {
+  await run(['exec', 'playwright', 'install', '--with-deps', 'chromium']);
+  await run(['exec', 'node', 'tests/live/supabase.mjs']);
+}
 await run(['exec', 'node', 'scripts/verify-jobs.mjs']);

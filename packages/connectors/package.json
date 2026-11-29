@@ -2,11 +2,15 @@
   "name": "@crm/connectors",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
   "dependencies": {
     "@crm/contracts": "workspace:*",
     "papaparse": "5.7.1",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "jose": "6.2.18"
   },
   "devDependencies": {
     "@types/papaparse": "5.5.2"

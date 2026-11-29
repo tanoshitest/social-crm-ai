@@ -63,14 +63,16 @@ export class TrustedMachineRepository {
       requestId,
     });
   }
-  listCases() {
-    return this.db
+  listCases(query = '') {
+    let request = this.db
       .from('crm_cases')
       .select('*')
       .eq('workspace_id', this.context.workspaceId)
       .is('deleted_at', null)
       .order('id')
       .limit(50);
+    if (query) request = request.ilike('title', '%' + query.replace(/[\\%_]/g, '\\$&') + '%');
+    return request;
   }
   async runtimeAvailable() {
     const { data, error } = await this.db.rpc('job_runtime_available');

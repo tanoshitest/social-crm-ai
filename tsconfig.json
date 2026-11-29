@@ -17,7 +17,9 @@
       "@crm/domain/*": ["./packages/domain/src/*.ts"],
       "@crm/ui": ["./packages/ui/src/index.tsx"],
       "@crm/ai": ["./packages/ai/src/index.ts"],
-      "@crm/connectors": ["./packages/connectors/src/index.ts"]
+      "@crm/connectors": ["./packages/connectors/src/index.ts"],
+      "@crm/ai/*": ["./packages/ai/src/*.ts"],
+      "@crm/connectors/*": ["./packages/connectors/src/*.ts"]
     }
   },
   "include": ["apps", "packages", "tests", "*.ts"],

@@ -8,6 +8,7 @@ import { demoRows } from './demo';
 import { zonedInputToUtc } from './time';
 
 export type CrmRuntime = {
+  platformAdmin?: boolean;
   demo: boolean;
   session: Session | null;
   workspace: { id: string; role: string; pack_key: string; timezone: string };

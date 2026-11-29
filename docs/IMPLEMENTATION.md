@@ -1,6 +1,6 @@
 # Phạm vi triển khai và bằng chứng
 
-Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). Ngày thực hiện: 29/11/2026 (Asia/Tokyo). App nền đã deploy staging/production qua GitHub Actions, CI/CD và smoke đã đạt; chưa nghiệm thu V1 đầy đủ. Blocker token Cloudflare đã được giải quyết. Automation/MCP/Meta và các gate tiếp theo vẫn chưa hoàn tất.
+Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). App nền đã deploy staging/production qua GitHub Actions; chưa nghiệm thu V1 đầy đủ. Các mục CRM-first bên dưới là bằng chứng lịch sử; xem cập nhật marketing/MCP/bàn giao cuối tài liệu để biết phạm vi code mới. Không dùng một dòng trạng thái lịch sử để kết luận module mới chưa có code hoặc đã nghiệm thu live vendor.
 
 ## PRD đã chốt (P00-T01)
 
@@ -67,3 +67,30 @@ P03 CRM đã VERIFIED theo master plan; P02 provisioning/audit đã verified, SM
 Cập nhật Muse: runtime 61199b0 đã PASS CI 46263700621 (66 Vitest + 57 E2E), Deploy staging 46263863142 và actual Queues/BOT/replay/revoke gate. Migrations 013–014 bổ sung processing policy, source analyses, durable admission/outbox/lease/accounting; migration 014 sửa Supabase safeupdate, giữ nguyên history 013. Generated types lấy lại từ public schema staging. Live CRM run 8133fd80 PASS 19 kiểm tra; không email. Thêm local regression outbox lease recovery. Hướng dẫn: [muse-connector.md](muse-connector.md). Các dòng bằng chứng cũ phía trên là lịch sử CRM-first; job runtime Muse đã được kiểm chứng trong phạm vi này, không thay cho live provider/client hay toàn bộ P05.
 
 Luồng mới: Owner tạo API key Muse → lưu trong credential store của Muse → Muse đẩy nguồn REST → CRM lưu gốc/URL/time và chống trùng → chỉ khi Owner chọn connection VERIFIED và bật consent thì BOT được grant để tự xếp job phân tích. UI nhận đề xuất nhu cầu/score, chủ đề và content; tạo case và lưu draft do người xác nhận. Không tự publish hoặc gọi fallback key. Unknown provider outcome giữ reservation, không tự chạy paid call lần nữa. Chưa có OpenAI key/source client thật để nghiệm thu live AI, nên P04/P05 vẫn IN_PROGRESS; automation tổng quát/MCP/Meta/pilot/restore còn gate.
+
+## Đợt triển khai marketing, MCP và bàn giao khách
+
+Yêu cầu tiếp theo của chủ repo: hoàn thiện các phân hệ còn thiếu trong luồng marketing và cung cấp source/hướng dẫn để khách cài riêng. Phần không cần credential thật được triển khai độc lập; không đóng gate provider/client bằng fixture. Đây là bản beta có thể cài riêng, chưa phải V1 đã nghiệm thu toàn bộ master plan.
+
+| Phần | Code hiện có | Gate còn lại |
+|---|---|---|
+| Nghiên cứu/viết | Snapshot nguồn/brand/goal, schema/quote validation, topic approval, draft/version/hook/CTA | OpenAI thật và đánh giá nội dung bởi người |
+| Duyệt cuối | Body/media/checksum/target/expiry; sửa sau hẹn đăng bị chặn, trả về chờ kiểm tra | Bài/Page thật và đánh giá quy trình của khách |
+| Media | R2 private, upload/reference review, image edits, Replicate prediction/poll, media approval | Model entitlement/bill/chất lượng ảnh sản phẩm/video thật |
+| Kiểm tra bài | Claim assessment, số chưa có bằng chứng, avoid words, similarity corpus workspace | Bộ eval ba ngành có nhãn người kiểm; không chứng nhận sự thật/đạo văn toàn Internet |
+| Page/Sheets | Manual Page token, feed/keyword/cursor, text/photo/video publishing, snapshots, ghi Sheets RAW theo vùng cố định | App Review/quyền/model/tài khoản thật; Meta OAuth tự động và Lead Ads chưa triển khai |
+| Scheduler | Bốn template, pause/resume/run-now, IANA/DST, bỏ lượt lỡ, Cron/Queues; Workflow chờ topic approval | Live Workflow có AI, template/versioning và classify nâng cao còn phải hoàn thiện theo master |
+| MCP | SDK per-request 2.4.0, OAuth provider 1.4.0, PKCE/resource, một lần consent, current grant checks, sáu tools dùng domain chung | Client account Muse/Grok/ChatGPT/Claude thực tế; CIMD/EMA chưa bật |
+| Bàn giao | Customer resource generator, vault key generator, CI identity guard, cài mới/credential/usage/runbook/acceptance docs, source ZIP/hash | Khách chạy fresh install trong tài khoản riêng và xác nhận checklist |
+
+Không có khả năng tìm mọi bài Facebook hoặc đăng nhóm qua Groups API. Luồng nhóm là bàn giao để người có quyền đăng thủ công. Provider bổ sung Anthropic/xAI/Meta AI chưa được chọn cho release, tiếp tục tắt.
+
+Nguồn code chính: `packages/contracts/src/marketing.ts`, `packages/connectors/src/marketing.ts`, `packages/ai/src/editorial.ts`, `apps/jobs/src/marketing.ts`, `apps/jobs/src/workflow.ts`, `apps/web/worker/{marketing,oauth,mcp}.ts`, `apps/web/src/{marketing,connected-bots}.tsx`; schema mở rộng bằng migrations 015–020, không sửa history đã áp dụng.
+
+Tài liệu bàn giao: [INSTALLATION.md](INSTALLATION.md), [CUSTOMER_GUIDE.md](CUSTOMER_GUIDE.md), [API_INTEGRATION.md](API_INTEGRATION.md), [ACCEPTANCE.md](ACCEPTANCE.md), [RUNBOOK.md](RUNBOOK.md). Generated database types lấy từ public schema staging sau migration 018; migrations 019–020 chỉ thêm private triggers phục hồi trạng thái và hoãn lịch khi runtime tạm ngắt.
+
+Gate phát hành mới gồm CRM live trên staging, consumer/ingestion/replay, source-to-case run-now, Cron khi không có trình duyệt, private R2, và MCP SDK connect/read/write/replay/revoke. Chỉ receipt được ghi sau các gate và cleanup fixture thành công mới cho phép production preflight promote cùng SHA. Kết quả Actions cụ thể được ghi trong master plan sau mỗi release; endpoint `/api/release` báo SHA/run ID đã qua gate của runtime đang chạy.
+
+Checkpoint đã kiểm chứng: CI 46274740988 (94 tests + 69 E2E) và staging 46274947710 (19 live CRM checks + các gate runtime trên) PASS. Checklist master hiện 36/70 task VERIFIED = 51,4%; phần trăm này đo acceptance đã đạt, không đo dòng code. Bản đóng gói chứa source/docs và cấu hình mẫu, chưa thể công bố toàn bộ V1 hoàn tất. Release cuối được xác nhận bằng receipt cùng SHA trên production và `HANDOFF.json`.
+
+Các phần còn thiếu về code/nghiệm thu: đầy đủ adapter contract/model discovery và Playground/rotation; Meta OAuth và Lead Ads; brand schema nâng cao, variant comparison và bộ eval người kiểm; workflow versioning/classify/run diagnostics đầy đủ; privacy/delete/retention/alerts, load/security review, SMTP lifecycle, pilot ba ngành và restore/rollback drill. Nguồn thật, live AI, Page publish/Insights, Sheets và video phải nghiệm thu bằng credential khách. Tài liệu hướng dẫn không thay việc hoàn thành các task này.

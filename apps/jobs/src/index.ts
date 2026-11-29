@@ -1,5 +1,7 @@
 import { JobsRepository, dispatchJobs } from '@crm/domain/jobs-repository';
 import { executeJob } from './execute';
+import { executeMarketing, tickMarketing } from './marketing';
+export { MarketingWorkflow } from './workflow';
 interface Env {
   APP_ENV: string;
   RELEASE_SHA?: string;
@@ -7,6 +9,8 @@ interface Env {
   SUPABASE_SERVICE_ROLE_KEY: string;
   VAULT_KEYS: string;
   JOB_QUEUE: Queue<{ job_id: string }>;
+  MEDIA_BUCKET?: R2Bucket;
+  MARKETING_FLOW?: Workflow<{ workspace_id: string; actor_id: string; plan_id: string }>;
 }
 const repository = (env: Env) => new JobsRepository(env);
 export default {
@@ -29,6 +33,7 @@ export default {
       (async () => {
         const repo = repository(env);
         await repo.call('heartbeat', null, { sha: env.RELEASE_SHA });
+        await tickMarketing(env);
         await dispatchJobs(repo, env.JOB_QUEUE);
       })(),
     );
@@ -41,7 +46,9 @@ export default {
         continue;
       }
       try {
-        const retry = await executeJob(repo, message.body.job_id, JSON.parse(env.VAULT_KEYS));
+        const marketing = await executeMarketing(env, message.body.job_id);
+        const retry =
+          marketing ?? (await executeJob(repo, message.body.job_id, JSON.parse(env.VAULT_KEYS)));
         if (retry) message.retry({ delaySeconds: retry });
         else message.ack();
       } catch {
