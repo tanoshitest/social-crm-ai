@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import resources from '../deploy/resources.json' with { type: 'json' };
 import { verifyMcp } from './verify-mcp.mjs';
+import { verifyPrivateMedia } from '../tests/live/media.mjs';
 const env = process.env.DEPLOY_ENV,
   target = resources[env];
 if (
@@ -219,6 +220,7 @@ try {
   assert.equal(download.status, 200);
   assert.match(download.headers.get('cache-control'), /no-store/);
   assert.deepEqual(Buffer.from(await download.arrayBuffer()), image);
+  if (env === 'staging') await verifyPrivateMedia(origin, session, workspace);
   // A due schedule must be picked up by Cloudflare Cron with no browser or run-now call.
   await db('/rest/v1/marketing_schedules?id=eq.' + schedule.id, 'PATCH', {
     enabled: true,

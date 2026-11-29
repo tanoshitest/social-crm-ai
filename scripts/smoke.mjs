@@ -32,6 +32,9 @@ if (!spa.ok || !spa.headers.get('content-type')?.includes('html'))
   throw new Error('Deep SPA route failed');
 if (!spa.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"))
   throw new Error('SPA security headers missing');
+const csp = spa.headers.get('content-security-policy');
+if (!/img-src[^;]*blob:/.test(csp) || !/media-src[^;]*blob:/.test(csp))
+  throw new Error('Private image/video previews must be allowed by the static SPA policy');
 if (spa.headers.get('x-frame-options') !== 'DENY')
   throw new Error('SPA framing protection missing');
 const html = await spa.text();
