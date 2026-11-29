@@ -16,6 +16,8 @@ import {
   caseInput,
   analysisInput,
   processingInput,
+  channelInput,
+  marketingCommand,
   casePatch,
   contactInput,
   contactPatch,
@@ -104,7 +106,8 @@ app.use(
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:'],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'", 'https://*.supabase.co', 'wss://*.supabase.co'],
       frameAncestors: ["'none'"],
       objectSrc: ["'none'"],
@@ -179,8 +182,18 @@ app.get('/api/v1/capabilities', async (c) => {
     job_types: enabled ? ['source.analyze', 'crm.create_activity'] : [],
     jobs: { enabled, reason: enabled ? null : 'Chờ kích hoạt runtime' },
     mcp: { status: 'UNVERIFIED', enabled: false },
-    automation: { enabled: false, reason: 'P08 runtime chưa được kiểm chứng' },
-    publishing: { enabled: false },
+    automation: {
+      enabled,
+      workflows_bound: !!c.env.MARKETING_FLOW,
+      api: '/api/v1/marketing/commands',
+      human_approval_required: true,
+    },
+    publishing: {
+      enabled,
+      account_verification_required: true,
+      manual_groups_only: true,
+      media_storage_bound: !!c.env.MEDIA_BUCKET,
+    },
   });
 });
 app.get('/api/v1/cases', async (c) => {
@@ -814,6 +827,8 @@ const openapi = {
       JobInput: z.toJSONSchema(jobInput),
       AnalysisInput: z.toJSONSchema(analysisInput),
       ProcessingInput: z.toJSONSchema(processingInput),
+      ChannelInput: z.toJSONSchema(channelInput),
+      MarketingCommand: z.toJSONSchema(marketingCommand),
       WorkspaceInput: z.toJSONSchema(workspaceInput),
       InviteInput: z.toJSONSchema(inviteInput),
       AdminMemberInput: z.toJSONSchema(adminMemberInput),
@@ -827,6 +842,12 @@ function buildOpenApiPaths() {
   const routes: [string, string, string | null][] = [
     ['/me', 'get', null],
     ['/capabilities', 'get', null],
+    ['/marketing', 'get', null],
+    ['/marketing/commands', 'post', 'MarketingCommand'],
+    ['/marketing/plans/{id}', 'get', null],
+    ['/marketing/channels', 'post', 'ChannelInput'],
+    ['/marketing/channels/{id}/{action}', 'post', null],
+    ['/marketing/assets/{id}', 'get', null],
     ['/cases', 'get', null],
     ['/cases', 'post', 'CaseInput'],
     ['/cases/{id}', 'patch', 'CasePatch'],
@@ -880,6 +901,13 @@ function buildOpenApiPaths() {
         required: true,
         schema: { type: 'string', enum: Object.keys(catalogSchemas) },
       });
+    if (path.includes('{action}'))
+      parameters.push({
+        name: 'action',
+        in: 'path',
+        required: true,
+        schema: { type: 'string', enum: ['test', 'disable'] },
+      });
     if (
       schema &&
       [
@@ -893,6 +921,7 @@ function buildOpenApiPaths() {
         'DomainInput',
         'ActivityInput',
         'AnalysisInput',
+        'MarketingCommand',
       ].includes(schema)
     )
       parameters.push({

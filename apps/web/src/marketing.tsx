@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Badge, LoadingState, ErrorState } from '@crm/ui';
 import { api, text, date, type Row } from './api';
@@ -52,6 +52,7 @@ const statuses: Record<string, string> = {
   reconciliation_required: 'Cần đối soát',
 };
 function useActions(r: CrmRuntime) {
+  const pending = useRef<{ body: string; key: string } | null>(null);
   const client = useQueryClient(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -72,8 +73,18 @@ function useActions(r: CrmRuntime) {
         setBusy(false);
       }
     },
-    command: async (data: Record<string, unknown>) =>
-      api<Row>('/v1/marketing/commands', { ...r, method: 'POST', data }),
+    command: async (data: Record<string, unknown>) => {
+      const body = JSON.stringify(data);
+      if (pending.current?.body !== body) pending.current = { body, key: crypto.randomUUID() };
+      const result = await api<Row>('/v1/marketing/commands', {
+        ...r,
+        method: 'POST',
+        data,
+        idempotencyKey: pending.current.key,
+      });
+      pending.current = null;
+      return result;
+    },
   };
 }
 function Select({
@@ -126,6 +137,16 @@ export function ChannelManager({ runtime: r }: { runtime: CrmRuntime }) {
     const form = e.currentTarget,
       d = new FormData(form),
       get = (key: string) => String(d.get(key) ?? '');
+    if (kind === 'replicate') {
+      try {
+        JSON.parse(get('video_parameters') || '{}');
+      } catch {
+        await a.run(async () => {
+          throw new Error('Tham số video phải là JSON hợp lệ.');
+        });
+        return;
+      }
+    }
     const config =
       kind === 'meta_page'
         ? {
@@ -399,7 +420,13 @@ export function ChannelManager({ runtime: r }: { runtime: CrmRuntime }) {
     </section>
   );
 }
-export function MarketingWorkbench({ runtime: r }: { runtime: CrmRuntime }) {
+export function MarketingWorkbench({
+  runtime: r,
+  initialTab = 'plans',
+}: {
+  runtime: CrmRuntime;
+  initialTab?: string;
+}) {
   const state = useMarketing(r),
     sources = useCrmRows(r, 'source_items'),
     brands = useCrmRows(r, 'brand_profiles'),
@@ -407,7 +434,7 @@ export function MarketingWorkbench({ runtime: r }: { runtime: CrmRuntime }) {
     pipelines = useCrmRows(r, 'pipelines'),
     stages = useCrmRows(r, 'stages');
   const a = useActions(r),
-    [tab, setTab] = useState('plans'),
+    [tab, setTab] = useState(initialTab),
     [selected, setSelected] = useState<string | null>(null),
     [selectedSources, setSelectedSources] = useState<string[]>([]),
     [newForm, setNewForm] = useState(false);
@@ -744,6 +771,66 @@ export function MarketingWorkbench({ runtime: r }: { runtime: CrmRuntime }) {
             {!data.content_measurements.length ? (
               <p>Chưa có snapshot đo lường. Chọn bài đã đăng để lấy Insights.</p>
             ) : null}
+            <h3>Xu hướng trong tập nguồn đã đo</h3>
+            <form
+              className="form-grid"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const d = new FormData(e.currentTarget);
+                void a.run(() =>
+                  a.command({
+                    action: 'trend.evaluate',
+                    topic: d.get('topic'),
+                    source_ids: selectedSources.slice(0, 20),
+                  }),
+                );
+              }}
+            >
+              <label className="field">
+                Chủ đề tính điểm
+                <input name="topic" required maxLength={200} />
+              </label>
+              <fieldset className="analysis-source-picker span-two">
+                <legend>Chọn tối đa 20 nguồn đã có snapshot</legend>
+                {sources.data?.map((s) => (
+                  <label key={s.id}>
+                    <input
+                      type="checkbox"
+                      checked={selectedSources.includes(s.id)}
+                      disabled={!selectedSources.includes(s.id) && selectedSources.length >= 20}
+                      onChange={(e) =>
+                        setSelectedSources(
+                          e.target.checked
+                            ? [...selectedSources, s.id]
+                            : selectedSources.filter((id) => id !== s.id),
+                        )
+                      }
+                    />
+                    {text(s, 'text').slice(0, 100)}
+                  </label>
+                ))}
+              </fieldset>
+              <Button disabled={!writable || a.busy || !selectedSources.length}>
+                Tính điểm có cửa sổ thời gian
+              </Button>
+            </form>
+            {data.trend_evaluations.map((t) => (
+              <div className="marketing-evidence" key={t.id}>
+                <strong>{text(t, 'topic')}</strong>
+                <p>
+                  Điểm: {text(t, 'score', 'Chưa đủ dữ liệu')} · Độ phủ:{' '}
+                  {Math.round(Number(t.completeness) * 100)}% · {text(t, 'score_version')}
+                </p>
+                <p>
+                  {date(t.window_start, r.workspace.timezone)} →{' '}
+                  {date(t.window_end, r.workspace.timezone)}
+                </p>
+                <details>
+                  <summary>Nguồn đóng góp và giới hạn</summary>
+                  <pre>{JSON.stringify(t.reasons, null, 2)}</pre>
+                </details>
+              </div>
+            ))}
           </div>
         </section>
       ) : null}
@@ -771,12 +858,68 @@ export function MarketingWorkbench({ runtime: r }: { runtime: CrmRuntime }) {
                       : ''}
                   </span>
                 ) : null}
+                {j.status === 'reconciliation_required' && admin && r.platformAdmin ? (
+                  <ReconcileForm runtime={r} job={j} />
+                ) : null}
               </div>
             ))}
           </div>
         </section>
       ) : null}
     </>
+  );
+}
+function ReconcileForm({ runtime: r, job }: { runtime: CrmRuntime; job: Row }) {
+  const a = useActions(r);
+  return (
+    <details>
+      <summary>Ghi kết quả đối soát bằng người</summary>
+      <p>
+        Kiểm tra bill/prediction/bài đăng trước. Đây là xác nhận thủ công có audit; không tự gửi lại
+        yêu cầu. Thành công chỉ áp dụng cho job đăng đã có remote ID thật.
+      </p>
+      <form
+        className="form-grid"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = new FormData(e.currentTarget);
+          void a.run(() =>
+            a.command({
+              action: 'job.reconcile',
+              id: job.id,
+              resolution: d.get('resolution'),
+              actual_units: Number(d.get('units')),
+              note: d.get('note'),
+              ...(d.get('remote') ? { remote_id: d.get('remote') } : {}),
+            }),
+          );
+        }}
+      >
+        <label className="field">
+          Kết luận
+          <select name="resolution">
+            <option value="confirmed_failed">Đã xác nhận thất bại</option>
+            {job.type === 'marketing.publish' ? (
+              <option value="confirmed_succeeded">Đã xác nhận bài đăng thành công</option>
+            ) : null}
+          </select>
+        </label>
+        <label className="field">
+          Đơn vị sử dụng thực tế/đã đối soát
+          <input type="number" name="units" required min={0} max={1000000000} />
+        </label>
+        <label className="field">
+          Remote ID bài đã đăng (nếu thành công)
+          <input name="remote" />
+        </label>
+        <label className="field span-two">
+          Căn cứ đối soát, không chứa secret
+          <textarea name="note" required minLength={10} maxLength={1000} />
+        </label>
+        <Button disabled={a.busy}>Lưu xác nhận đối soát</Button>
+        {a.error ? <p role="alert">{a.error}</p> : null}
+      </form>
+    </details>
   );
 }
 function PlanEditor({ runtime: r, id, state }: { runtime: CrmRuntime; id: string; state: State }) {
@@ -837,7 +980,9 @@ function PlanEditor({ runtime: r, id, state }: { runtime: CrmRuntime; id: string
             1. Nghiên cứu chủ đề · dùng AI
           </Button>
           <Button
-            disabled={disabled || !admin || p.status !== 'awaiting_topic'}
+            disabled={
+              disabled || !admin || !['awaiting_topic', 'topic_approved'].includes(String(p.status))
+            }
             onClick={() => void command('plan.approve_topic')}
           >
             2. Duyệt chủ đề
@@ -1167,6 +1312,16 @@ function AssetCard({ runtime: r, asset }: { runtime: CrmRuntime; asset: Row }) {
       <Badge tone={asset.approved ? 'success' : 'warning'}>
         {asset.approved ? 'Đã duyệt bằng mắt' : 'Chờ kiểm tra hình ảnh'}
       </Badge>
+      {asset.plan_id ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!admin || a.busy}
+          onClick={() => void a.run(() => a.command({ action: 'media.detach', id: asset.id }))}
+        >
+          Bỏ media khỏi bài, giữ trong thư viện
+        </Button>
+      ) : null}
       {src ? (
         <a href={src} download={text(asset, 'name')}>
           Tải file

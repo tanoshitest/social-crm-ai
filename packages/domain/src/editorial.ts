@@ -32,7 +32,9 @@ export function contentChecks(
   const forbidden = avoid.filter((x) => normalize(x) && normalize(body).includes(normalize(x)));
   const unsupportedNumbers = [
     ...new Set(
-      body.match(/\b\d[\d.,]*\s*(?:%|đ|đồng|vnd|usd|triệu|tỷ|nghìn|ngàn|tháng|năm)\b/giu) ?? [],
+      body.match(
+        /\d[\d.,]*\s*(?:%|đồng|vnd|usd|triệu|tỷ|nghìn|ngàn|tháng|năm|đ)(?=$|[\s.,;:!?])/giu,
+      ) ?? [],
     ),
   ].filter((s) => !facts.some((f) => normalize(f).includes(normalize(s))));
   return {

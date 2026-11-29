@@ -8,7 +8,7 @@ create table public.channel_connections(
 );
 create table private.channel_credentials(connection_id uuid primary key,workspace_id uuid not null,ciphertext text not null,nonce text not null,key_version text not null,foreign key(workspace_id,connection_id) references public.channel_connections(workspace_id,id));
 create table public.marketing_plans(
- id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces(id),actor_id uuid not null,title text not null,goal text not null,
+ id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces(id),actor_id uuid not null,title text not null check(length(title) between 1 and 300),goal text not null check(length(goal) between 1 and 2000),
  brand_profile_id uuid not null,provider_connection_id uuid not null,source_ids uuid[] not null,
  status text not null default 'draft' check(status in ('draft','awaiting_topic','topic_approved','writing','review','approved','scheduled','published','cancelled')),
  topic jsonb,quality jsonb,content_item_id uuid,version int not null default 1,target_connection_id uuid,remote_id text,remote_url text,
@@ -43,6 +43,8 @@ alter table public.jobs add column external_id text;
 alter table public.content_measurements add column raw_metrics jsonb not null default '{}';
 alter table public.metric_snapshots add column raw_metrics jsonb not null default '{}';
 create table private.webhook_receipts(connection_id uuid not null,event_id text not null,created_at timestamptz not null default now(),primary key(connection_id,event_id));
+create index webhook_receipts_recent on private.webhook_receipts(connection_id,created_at);
+create table private.marketing_rate_windows(connection_id uuid not null,window_start timestamptz not null,used int not null,primary key(connection_id,window_start));
 create table public.marketing_reconciliations(id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces(id),job_id uuid not null,actor_id uuid not null,resolution text not null,actual_units bigint not null,note text not null,remote_id text,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),foreign key(workspace_id,job_id) references public.jobs(workspace_id,id));
 alter table public.marketing_reconciliations enable row level security;
 revoke all on public.marketing_reconciliations from public,anon,authenticated;
@@ -79,10 +81,11 @@ declare j uuid;r uuid;prior public.idempotency_records;h text:=encode(sha256(con
 revoke all on function private.marketing_enqueue(uuid,uuid,text,jsonb,text,bigint,timestamptz) from public,anon,authenticated;
 
 create function public.marketing_mutate(p_workspace uuid,p_action text,p_payload jsonb,p_key text,p_actor uuid default null) returns jsonb language plpgsql security definer set search_path='' as $$
-declare w uuid:=p_workspace;a uuid:=coalesce(auth.uid(),p_actor);role text;plan public.marketing_plans;ch public.channel_connections;result jsonb;obj uuid;task text;units bigint:=0;cfg jsonb;p jsonb;ids uuid[];content public.content_items;cv public.content_versions;row_start int;rows jsonb;prior public.idempotency_records;j public.jobs;asset public.media_assets;h text:=encode(sha256(convert_to(p_payload::text,'UTF8')),'hex');begin
+declare w uuid:=p_workspace;a uuid:=coalesce(auth.uid(),p_actor);role text;plan public.marketing_plans;ch public.channel_connections;result jsonb;obj uuid;task text;units bigint:=0;cfg jsonb;p jsonb;ids uuid[];content public.content_items;cv public.content_versions;row_start int;rows jsonb;prior public.idempotency_records;j public.jobs;asset public.media_assets;snapshot jsonb;brand jsonb;h text:=encode(sha256(convert_to(p_payload::text,'UTF8')),'hex');begin
  if auth.role()<>'service_role' and p_actor is not null and p_actor is distinct from auth.uid() then raise exception 'unauthorized';end if;
  role=private.context(w,a,'user',null);if role='viewer' then raise exception 'permission_denied';end if;
  if length(coalesce(p_key,'')) not between 8 and 200 then raise exception 'invalid_idempotency';end if;
+ if octet_length(p_payload::text)>65536 then raise exception 'invalid_changes';end if;
  insert into public.idempotency_records(workspace_id,actor_id,action,key,request_hash) values(w,a,'marketing.command.'||p_action,p_key,h) on conflict do nothing;
  select * into prior from public.idempotency_records where workspace_id=w and actor_id=a and action='marketing.command.'||p_action and key=p_key for update;
  if prior.request_hash<>h then raise exception 'idempotency_conflict';end if;if prior.response is not null then return prior.response;end if;
@@ -112,10 +115,10 @@ declare w uuid:=p_workspace;a uuid:=coalesce(auth.uid(),p_actor);role text;plan 
   row_start=ch.next_sheet_row;update public.channel_connections set next_sheet_row=next_sheet_row+cardinality(ids) where id=ch.id;
   result=private.marketing_enqueue(w,a,'marketing.sheets',jsonb_build_object('channel_id',ch.id,'rows',rows,'row_start',row_start),p_key);
  elsif p_action='job.reconcile' then
-  if role not in ('owner','admin') then raise exception 'permission_denied';end if;
+  if role not in ('owner','admin') or not private.is_platform_admin() then raise exception 'permission_denied';end if;
   select * into j from public.jobs where workspace_id=w and id=(p_payload->>'id')::uuid and type like 'marketing.%' and status='reconciliation_required' for update;
   if j.id is null then raise exception 'invalid_changes';end if;
-  if length(coalesce(p_payload->>'note',''))<10 or (p_payload->>'actual_units')::bigint<0 then raise exception 'invalid_changes';end if;
+  if length(coalesce(p_payload->>'note','')) not between 10 and 1000 or coalesce(p_payload->>'actual_units','')!~ '^[0-9]{1,10}$' or (p_payload->>'actual_units')::bigint>1000000000 or coalesce(p_payload->>'resolution','') not in ('confirmed_succeeded','confirmed_failed') then raise exception 'invalid_changes';end if;
   if p_payload->>'resolution'='confirmed_succeeded' then
    if j.type<>'marketing.publish' or coalesce(p_payload->>'remote_id','')!~ '^[0-9_]{1,150}$' then raise exception 'invalid_changes';end if;
    update public.marketing_plans set status='published',remote_id=p_payload->>'remote_id',remote_url='https://www.facebook.com/'||(p_payload->>'remote_id'),updated_at=now() where workspace_id=w and id=(j.input->>'plan_id')::uuid;
@@ -147,7 +150,7 @@ declare w uuid:=p_workspace;a uuid:=coalesce(auth.uid(),p_actor);role text;plan 
  elsif p_action in ('schedule.pause','schedule.resume','schedule.run') then
   if role not in ('owner','admin') then raise exception 'permission_denied';end if;
   if p_action='schedule.run' then
-   select jsonb_build_object('schedule_id',id,'template',template,'config',config) into p from public.marketing_schedules where workspace_id=w and id=(p_payload->>'id')::uuid and actor_id=a;
+   select jsonb_build_object('schedule_id',id,'template',template,'config',config,'manual',true) into p from public.marketing_schedules where workspace_id=w and id=(p_payload->>'id')::uuid and actor_id=a;
    if p is null then raise exception 'permission_denied';end if;result=private.marketing_enqueue(w,a,'marketing.automation',p,p_key);
   else update public.marketing_schedules set enabled=(p_action='schedule.resume'),updated_at=now() where workspace_id=w and id=(p_payload->>'id')::uuid and actor_id=a returning to_jsonb(marketing_schedules.*) into result;end if;
  else
@@ -159,7 +162,7 @@ declare w uuid:=p_workspace;a uuid:=coalesce(auth.uid(),p_actor);role text;plan 
   if p_action='plan.cancel' then
    update public.marketing_plans set status='cancelled',version=version+1,updated_at=now() where id=plan.id returning * into plan;
   elsif p_action='plan.approve_topic' then
-   if plan.status<>'awaiting_topic' or plan.topic is null then raise exception 'invalid_changes';end if;
+   if plan.status not in ('awaiting_topic','topic_approved') or plan.topic is null then raise exception 'invalid_changes';end if;
    insert into public.marketing_approvals(workspace_id,plan_id,phase,plan_version,checksum,target,reviewer_id) values(w,plan.id,'topic',plan.version,private.plan_checksum(plan),'research',a);
    update public.marketing_plans set status='topic_approved',updated_at=now() where id=plan.id returning * into plan;
   elsif p_action='plan.edit' then
@@ -198,9 +201,14 @@ declare w uuid:=p_workspace;a uuid:=coalesce(auth.uid(),p_actor);role text;plan 
    if p_action='plan.write' and (plan.status<>'topic_approved' or not exists(select 1 from public.marketing_approvals where workspace_id=w and plan_id=plan.id and phase='topic' and plan_version=plan.version and expires_at>now())) then raise exception 'permission_denied';end if;
    if p_action in ('plan.check','plan.media') and plan.content_item_id is null then raise exception 'invalid_changes';end if;
    if p_action='plan.media' and not exists(select 1 from public.media_assets where workspace_id=w and id=(p_payload->>'reference_id')::uuid and kind='upload' and approved) then raise exception 'invalid_evidence';end if;
+   if p_action='plan.media' and length(coalesce(p_payload->>'prompt','')) not between 1 and 4000 then raise exception 'invalid_changes';end if;
    if p_action='plan.media' and p_payload->>'kind'='video' and not exists(select 1 from public.channel_connections where workspace_id=w and id=(p_payload->>'channel_id')::uuid and owner_user_id=a and kind='replicate' and status='VERIFIED') then raise exception 'connection_unverified';end if;
-   p=p_payload||jsonb_build_object('plan_id',plan.id,'plan_version',plan.version,'provider_connection_id',plan.provider_connection_id,'task',p_action);
-   result=private.marketing_enqueue(w,a,'marketing.plan',p,p_key,case when p_action='plan.media' then 50000 else 40000 end);
+   select to_jsonb(b) into brand from public.brand_profiles b where b.workspace_id=w and b.id=plan.brand_profile_id;
+   if octet_length(brand::text)>20000 then raise exception 'invalid_changes';end if;
+   select jsonb_build_object('brand',brand,'sources',jsonb_agg(jsonb_build_object('id',id,'text',left(text,1500),'source_url',source_url)),'goal',plan.goal,'topic',plan.topic,'body',(select vv.body from public.content_items ci join public.content_versions vv on vv.workspace_id=ci.workspace_id and vv.content_item_id=ci.id and vv.version=ci.current_version where ci.workspace_id=w and ci.id=plan.content_item_id)) into snapshot from public.source_items where workspace_id=w and id=any(plan.source_ids);
+   units=case when p_action='plan.media' then 50000 else greatest(40000,octet_length(snapshot::text)+20000) end;
+   p=p_payload||jsonb_build_object('plan_id',plan.id,'plan_version',plan.version,'provider_connection_id',case when p_action='plan.media' and p_payload->>'kind'='video' then null else plan.provider_connection_id end,'task',p_action,'_snapshot',snapshot);
+   result=private.marketing_enqueue(w,a,'marketing.plan',p,p_key,units);
    if p_action='plan.write' then update public.marketing_plans set status='writing',updated_at=now() where id=plan.id;end if;
   else raise exception 'invalid_changes';end if;
   if result is null then result=to_jsonb(plan);end if;

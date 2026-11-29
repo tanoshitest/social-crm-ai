@@ -1,5 +1,5 @@
 create function public.trusted_marketing(p_action text,p_id uuid,p_payload jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
-declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s public.marketing_schedules;w uuid;a uuid;r text;lease uuid;v jsonb;v_result jsonb;budget bigint;rec record;err text;owner uuid;begin
+declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s public.marketing_schedules;w uuid;a uuid;r text;lease uuid;v jsonb;v_result jsonb;budget bigint;rec record;err text;owner uuid;rate int;begin
  if auth.role()<>'service_role' then raise exception 'unauthorized';end if;
  if p_action in ('channel.save','asset.save') then
   w=(p_payload->>'workspace_id')::uuid;a=(p_payload->>'actor_id')::uuid;r=private.context(w,a,'user',null);
@@ -7,6 +7,7 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
    if r not in ('owner','admin') then raise exception 'permission_denied';end if;
    select * into c from public.channel_connections where id=p_id for update;
    if c.id is not null and (c.workspace_id<>w or c.owner_user_id<>a) then raise exception 'permission_denied';end if;
+   if c.id is not null and c.kind<>p_payload->>'kind' then raise exception 'invalid_changes';end if;
    insert into public.channel_connections(id,workspace_id,owner_user_id,kind,label,config,masked_key) values(p_id,w,a,p_payload->>'kind',p_payload->>'label',p_payload->'config',p_payload->>'masked_key')
    on conflict(id) do update set kind=excluded.kind,label=excluded.label,config=excluded.config,masked_key=excluded.masked_key,status='UNVERIFIED',version=channel_connections.version+1,updated_at=now() returning * into c;
    insert into private.channel_credentials(connection_id,workspace_id,ciphertext,nonce,key_version) values(c.id,w,p_payload->>'ciphertext',p_payload->>'nonce',p_payload->>'key_version') on conflict(connection_id) do update set ciphertext=excluded.ciphertext,nonce=excluded.nonce,key_version=excluded.key_version;
@@ -33,9 +34,11 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
  if p_action='webhook.ingest' then
   select * into c from public.channel_connections where id=p_id and kind='webhook' and status<>'DISABLED' for update;
   if c.id is null then raise exception 'not_found';end if;
+  if (select count(*) from private.webhook_receipts where connection_id=c.id and created_at>now()-interval '1 minute')>=60 then raise exception 'rate_limited';end if;
   insert into private.webhook_receipts(connection_id,event_id) values(c.id,p_payload->>'event_id') on conflict do nothing;
   if not found then return jsonb_build_object('duplicate',true);end if;
-  return public.crm_mutate(c.workspace_id,c.owner_user_id,'user',null,'signals.import',p_payload->'batch','webhook:'||c.id||':'||p_payload->>'event_id',repeat('a',64));
+  v_result=public.crm_mutate(c.workspace_id,c.owner_user_id,'user',null,'signals.import',p_payload->'batch','webhook:'||c.id||':'||(p_payload->>'event_id'),repeat('a',64));
+  update public.channel_connections set status='VERIFIED',error_code=null,updated_at=now() where id=c.id;return v_result;
  end if;
  if p_action='schedule.claim' then
   v_result='[]';
@@ -65,11 +68,13 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
   if j.next_attempt_at>now() then return jsonb_build_object('retry_after',30);end if;
   begin
    perform private.check_scope(j.workspace_id,j.actor_id,j.actor_type,j.key_id,'jobs:create');
+   if j.type='marketing.publish' then perform private.check_scope(j.workspace_id,j.actor_id,j.actor_type,j.key_id,'content:approve');end if;
    if j.type='marketing.automation' then
     perform private.check_scope(j.workspace_id,j.actor_id,j.actor_type,j.key_id,'settings:write');
-    if j.input?'schedule_id' and not exists(select 1 from public.marketing_schedules where workspace_id=j.workspace_id and id=(j.input->>'schedule_id')::uuid and enabled) then raise exception 'permission_denied';end if;
+    if j.input?'schedule_id' and coalesce(j.input->>'manual','false')<>'true' and not exists(select 1 from public.marketing_schedules where workspace_id=j.workspace_id and id=(j.input->>'schedule_id')::uuid and enabled) then raise exception 'permission_denied';end if;
    end if;
    if j.connection_id is not null and (not private.connection_allowed(j.workspace_id,j.actor_id,j.actor_type,j.connection_id) or not exists(select 1 from public.provider_connections where workspace_id=j.workspace_id and id=j.connection_id and status='VERIFIED')) then raise exception 'permission_denied';end if;
+   if j.input?'reference_id' and not exists(select 1 from public.media_assets where workspace_id=j.workspace_id and id=(j.input->>'reference_id')::uuid and approved) then raise exception 'permission_denied';end if;
    if j.input?'channel_id' then
     select * into c from public.channel_connections where workspace_id=j.workspace_id and id=(j.input->>'channel_id')::uuid and owner_user_id=j.actor_id and status<>'DISABLED';
     if c.id is null or (c.status<>'VERIFIED' and j.type<>'marketing.connection_test') then raise exception 'permission_denied';end if;
@@ -85,6 +90,11 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
    update public.budget_reservations set state=case when j.external_id is not null then 'reconciliation_required' else 'released' end where id=j.reservation_id and state='reserved';return jsonb_build_object('skip',true);
   end;
   perform 1 from public.workspaces where id=j.workspace_id for update;
+  if coalesce(c.id,j.connection_id) is not null then
+   insert into private.marketing_rate_windows(connection_id,window_start,used) values(coalesce(c.id,j.connection_id),date_trunc('minute',now()),1)
+   on conflict(connection_id,window_start) do update set used=marketing_rate_windows.used+1 where marketing_rate_windows.used<30 returning used into rate;
+   if rate is null then return jsonb_build_object('retry_after',60);end if;
+  end if;
   if (select count(*) from public.jobs where workspace_id=j.workspace_id and status='running' and lease_until>now())>=(select max_concurrent_jobs from public.workspaces where id=j.workspace_id) then return jsonb_build_object('retry_after',30);end if;
   lease=gen_random_uuid();update public.jobs set status='running',attempt=attempt+1,lease_token=lease,lease_until=now()+interval '180 seconds',started_at=coalesce(started_at,now()),updated_at=now() where id=j.id returning * into j;
   insert into public.job_steps(workspace_id,job_id,step_key,status,attempt) values(j.workspace_id,j.id,j.type,'running',j.attempt);
@@ -104,7 +114,13 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
  if j.status<>'running' or j.lease_token is distinct from (p_payload->>'lease')::uuid or j.lease_until<now() then raise exception 'lease_conflict';end if;
  if p_action='start' then
   perform private.check_scope(j.workspace_id,j.actor_id,j.actor_type,j.key_id,'jobs:create');
+  if j.type='marketing.publish' then
+   perform private.check_scope(j.workspace_id,j.actor_id,j.actor_type,j.key_id,'content:approve');
+   select * into plan from public.marketing_plans where workspace_id=j.workspace_id and id=(j.input->>'plan_id')::uuid for update;
+   if plan.status<>'scheduled' or private.plan_checksum(plan)<>j.input->>'checksum' or not exists(select 1 from public.marketing_approvals where workspace_id=j.workspace_id and plan_id=plan.id and phase='publish' and target=j.input->>'channel_id' and checksum=private.plan_checksum(plan) and expires_at>now()) then raise exception 'permission_denied';end if;
+  end if;
   if j.connection_id is not null and not private.connection_allowed(j.workspace_id,j.actor_id,j.actor_type,j.connection_id) then raise exception 'permission_denied';end if;
+  if j.input?'reference_id' and not exists(select 1 from public.media_assets where workspace_id=j.workspace_id and id=(j.input->>'reference_id')::uuid and approved) then raise exception 'permission_denied';end if;
   if j.input?'channel_id' and not exists(select 1 from public.channel_connections where workspace_id=j.workspace_id and id=(j.input->>'channel_id')::uuid and owner_user_id=j.actor_id and status='VERIFIED') then raise exception 'permission_denied';end if;
   update public.jobs set provider_started_at=now(),updated_at=now() where id=j.id;return '{}';
  end if;
@@ -145,16 +161,18 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
   if j.reservation_id is not null then
    select coalesce((p_payload->>'input_tokens')::bigint+(p_payload->>'output_tokens')::bigint,units) into budget from public.budget_reservations where id=j.reservation_id;
    update public.budget_reservations set state='settled',actual_units=budget,updated_at=now() where id=j.reservation_id;
-   if j.connection_id is not null then insert into public.usage_events(workspace_id,actor_id,connection_id,reservation_id,input_tokens,output_tokens,model,estimated) select j.workspace_id,j.actor_id,j.connection_id,j.reservation_id,(p_payload->>'input_tokens')::int,(p_payload->>'output_tokens')::int,model,(p_payload->>'input_tokens') is null or (p_payload->>'output_tokens') is null from public.provider_connections where id=j.connection_id;end if;
+   if j.connection_id is not null then insert into public.usage_events(workspace_id,actor_id,connection_id,reservation_id,input_tokens,output_tokens,model,estimated) select j.workspace_id,j.actor_id,j.connection_id,j.reservation_id,(p_payload->>'input_tokens')::int,(p_payload->>'output_tokens')::int,coalesce(p_payload->>'model',model),(p_payload->>'input_tokens') is null or (p_payload->>'output_tokens') is null from public.provider_connections where id=j.connection_id;end if;
   end if;
   update public.jobs set status='succeeded',result=coalesce(v_result,p_payload->'output',p_payload-'lease'),finished_at=now(),lease_until=null,updated_at=now() where id=j.id;
   update public.job_steps set status='succeeded',duration_ms=(extract(epoch from(now()-created_at))*1000)::int,updated_at=now() where job_id=j.id and attempt=j.attempt;return coalesce(v_result,'{}');
  end if;
  if p_action='error' then
   err=case when p_payload->>'code' in ('provider_unauthorized','provider_rate_limited','provider_timeout','provider_unavailable','provider_invalid_output','invalid_evidence','version_conflict','connection_unverified','missing_media','unsupported_media','invalid_facts') then p_payload->>'code' else 'execution_failed' end;
-  if j.provider_started_at is not null and (coalesce((p_payload->>'unknown')::boolean,false) or err='execution_failed') then
+  if j.input?'channel_id' then update public.channel_connections set error_code=err,status=case when err='provider_unauthorized' and status<>'DISABLED' then 'ERROR' else status end,updated_at=now() where workspace_id=j.workspace_id and id=(j.input->>'channel_id')::uuid;end if;
+  if j.input?'watch_id' then update public.source_watches set error_code=err,updated_at=now() where workspace_id=j.workspace_id and id=(j.input->>'watch_id')::uuid;end if;
+  if (j.provider_started_at is not null and (coalesce((p_payload->>'unknown')::boolean,false) or err='execution_failed')) or (j.external_id is not null and not coalesce((p_payload->>'retryable')::boolean,false)) then
    update public.jobs set status='reconciliation_required',error_code=err,lease_until=null,updated_at=now() where id=j.id;update public.budget_reservations set state='reconciliation_required' where id=j.reservation_id;
-  elsif coalesce((p_payload->>'retryable')::boolean,false) and j.attempt<3 then
+  elsif coalesce((p_payload->>'retryable')::boolean,false) and j.attempt<case when j.external_id is not null then 120 else 3 end then
    update public.jobs set status='retry_scheduled',provider_started_at=null,next_attempt_at=now()+interval '60 seconds',error_code=err,lease_until=null,updated_at=now() where id=j.id;update public.outbox_events set dispatched_at=null,lease_until=null where job_id=j.id;
   else
    update public.jobs set status='failed',error_code=err,lease_until=null,finished_at=now(),updated_at=now() where id=j.id;update public.budget_reservations set state=case when j.external_id is not null then 'reconciliation_required' else 'released' end where id=j.reservation_id and state='reserved';

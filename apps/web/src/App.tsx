@@ -1723,6 +1723,7 @@ function ContentStudio() {
     client = useQueryClient(),
     items = useRows('content_items'),
     versions = useRows('content_versions'),
+    [brandOpen, setBrandOpen] = useState(false),
     [open, setOpen] = useState(false),
     [selected, setSelected] = useState<Row | null>(null),
     [body, setBody] = useState(''),
@@ -1761,6 +1762,19 @@ function ContentStudio() {
           </Button>
         }
       />
+      <div className="marketing-actions">
+        <Button
+          variant="outline"
+          disabled={r.demo || r.workspace.role === 'viewer'}
+          onClick={() => setBrandOpen(true)}
+        >
+          Tạo hồ sơ thương hiệu
+        </Button>
+        <Button variant="outline" onClick={() => location.assign('/automation')}>
+          Mở quy trình marketing
+        </Button>
+      </div>
+      <CreateDialog kind="brand" open={brandOpen} onOpenChange={setBrandOpen} />
       <div className="studio-tabs">
         <span className="selected">
           Tất cả nội dung <Badge>{items.data?.length ?? 0}</Badge>
@@ -2199,41 +2213,10 @@ function Automation() {
 }
 
 function Trends() {
-  const rows = useRows('source_items'),
-    metrics = useRows('metric_snapshots');
-  return (
-    <>
-      <PageHeading
-        eyebrow="HIỂU TẬP NGUỒN CỦA BẠN"
-        title="Xu hướng"
-        description="Nhận định dựa trên nguồn, thời điểm quan sát và mức độ đầy đủ của dữ liệu."
-      />
-      <div className="metrics-grid metrics-three">
-        <div className="metric">
-          <span>Nguồn trong cửa sổ quan sát</span>
-          <strong>{rows.data?.length ?? 0}</strong>
-          <small>Trong 100 bản ghi tải gần nhất</small>
-        </div>
-        <div className="metric">
-          <span>Metric snapshots</span>
-          <strong>{metrics.data?.length ?? 0}</strong>
-          <small>Hai thời điểm trở lên để tính tốc độ</small>
-        </div>
-        <div className="metric">
-          <span>Mức độ kết luận</span>
-          <strong className="text-value">Chưa đủ dữ liệu</strong>
-          <small>Không suy ra trend toàn Facebook</small>
-        </div>
-      </div>
-      <section className="panel">
-        <EmptyState
-          title="Thêm bằng chứng trước khi kết luận"
-          description="Cần tập nguồn phù hợp, cửa sổ thời gian và metric snapshots để đánh giá xu hướng. Số liệu thiếu được giữ trống."
-        />
-      </section>
-    </>
-  );
+  const r = useRuntime();
+  return <MarketingWorkbench runtime={r} initialTab="metrics" />;
 }
+
 function WorkspaceSettings() {
   const r = useRuntime(),
     [open, setOpen] = useState(false),

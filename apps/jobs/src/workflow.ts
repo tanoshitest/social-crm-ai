@@ -29,9 +29,11 @@ export class MarketingWorkflow extends WorkflowEntrypoint<MarketingEnv, Params> 
         ),
       );
     // Database state is authoritative. Events only wake the workflow; forged/early events do not authorize writing.
-    for (let n = 0; n < 2016; n++) {
+    for (let n = 0; n < 168; n++) {
       const plan = await step.do('topic-state-' + n, read);
       if (plan.status === 'cancelled') return { cancelled: true };
+      if (['writing', 'review', 'approved', 'scheduled', 'published'].includes(plan.status))
+        return { plan_id: p.plan_id, status: plan.status };
       if (plan.status === 'topic_approved') {
         await step.do('queue-approved-writing', () =>
           repo.command<{ job_id: string; status: string }>(
@@ -52,7 +54,7 @@ export class MarketingWorkflow extends WorkflowEntrypoint<MarketingEnv, Params> 
       try {
         await step.waitForEvent('wait-topic-approval-' + n, {
           type: 'topic-approved',
-          timeout: '5 minutes',
+          timeout: '1 hour',
         });
       } catch {
         /* timeout resumes observation; never approves */

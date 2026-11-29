@@ -19,6 +19,7 @@ export function databaseError(error: { message: string; code?: string } | null) 
     invalid_pack: [422, 'Không thể đổi bộ cấu hình ngành của hồ sơ.'],
     idempotency_conflict: [409, 'Idempotency key đã dùng cho nội dung khác.'],
     budget_exceeded: [429, 'Đã hết hạn mức sử dụng của ứng dụng.'],
+    rate_limited: [429, 'Kết nối đã đạt giới hạn yêu cầu trong phút này. Hãy thử lại sau.'],
     capability_unavailable: [422, 'Khả năng này chưa được bật.'],
     connection_unverified: [422, 'Kết nối AI chưa được kiểm chứng.'],
     application_required: [422, 'Cần liên kết ứng viên và vị trí trước khi chuyển bước.'],

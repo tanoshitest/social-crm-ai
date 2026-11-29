@@ -56,14 +56,35 @@ export function mountMarketing(app: Hono<{ Bindings: Env; Variables: Variables }
       tables.map(async (table) => {
         let q = db
           .from(table)
-          .select('*')
+          .select(
+            table === 'jobs'
+              ? 'id,type,status,attempt,error_code,created_at,finished_at,external_id,input'
+              : '*',
+          )
           .eq('workspace_id', w)
           .order('created_at', { ascending: false })
           .limit(100);
         if (table === 'jobs') q = q.like('type', 'marketing.%');
         const { data, error } = await q;
         databaseError(error);
-        return [table, data] as const;
+        const rows =
+          table === 'jobs'
+            ? (data ?? []).map((row) => {
+                const raw = row as Record<string, unknown>,
+                  input = raw.input as Record<string, unknown> | null;
+                return {
+                  ...raw,
+                  input: {
+                    plan_id: input?.plan_id,
+                    task: input?.task,
+                    schedule_id: input?.schedule_id,
+                    kind: input?.kind,
+                    channel_id: input?.channel_id,
+                  },
+                };
+              })
+            : data;
+        return [table, rows] as const;
       }),
     );
     return c.json(Object.fromEntries(result));

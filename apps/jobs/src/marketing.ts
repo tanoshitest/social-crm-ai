@@ -119,6 +119,18 @@ export async function executeMarketing(
   const w = await repo.call<Work>('acquire', jobId);
   if (w.skip) return 0;
   if (w.retry_after) return w.retry_after;
+  if (w.input._snapshot) {
+    const s = w.input._snapshot as {
+      brand: Work['brand'];
+      sources: Work['sources'];
+      topic: unknown;
+      body: string | null;
+    };
+    w.brand = s.brand;
+    w.sources = s.sources;
+    w.plan.topic = s.topic;
+    w.content = s.body ? { body: s.body } : null;
+  }
   const done = (data: Record<string, unknown>) =>
     repo.call('finish', jobId, { lease: w.lease_token, ...data });
   const start = () => repo.call('start', jobId, { lease: w.lease_token });
@@ -235,7 +247,7 @@ export async function executeMarketing(
       await done({ output: { completed: true, template: w.input.template } });
     } else if (w.type === 'marketing.plan') {
       const ai = new EditorialAdapter(),
-        key = await secret(env, w),
+        key = w.input.task === 'plan.media' && w.input.kind === 'video' ? '' : await secret(env, w),
         input = {
           brand: w.brand,
           sources: w.sources,
@@ -244,8 +256,8 @@ export async function executeMarketing(
           body: w.content?.body,
         };
       if (w.input.task === 'plan.media') {
-        const ref = await object(env, w.reference);
         if (w.input.kind === 'image') {
+          const ref = await object(env, w.reference);
           if (!w.input.image_model) throw new ConnectorError('connection_unverified');
           await start();
           const result = await ai.image(
@@ -257,6 +269,7 @@ export async function executeMarketing(
           const asset = await store(env, w, result.bytes, 'image/png', 'image');
           await done({
             asset,
+            model: String(w.input.image_model),
             input_tokens: result.input_tokens,
             output_tokens: result.output_tokens,
           });
@@ -264,6 +277,7 @@ export async function executeMarketing(
           const adapter = new ReplicateAdapter(),
             token = await secret(env, w, true);
           if (!w.external_id) {
+            const ref = await object(env, w.reference);
             const base64 = Buffer.from(ref.bytes).toString('base64');
             await start();
             const id = await adapter.create(

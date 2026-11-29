@@ -67,7 +67,7 @@ Xem Automation → Nhật ký chạy: job ID, trạng thái, attempt và error c
 - `provider_rate_limited`: chờ retry có giới hạn; giảm lịch/concurrency.
 - `budget_exceeded`: kiểm tra reservation và quota workspace; không sửa quota để bỏ qua bill chưa đối soát.
 - `version_conflict` / `authority_revoked`: tải lại bản mới, kiểm tra approval/quyền; không chạy lại bản cũ.
-- `reconciliation_required`: yêu cầu có thể đã đến provider/Facebook. Đối chiếu bill, prediction ID hoặc bài đã đăng trước khi người quản trị kết luận; không tạo yêu cầu tính phí/đăng thứ hai chỉ vì chưa thấy phản hồi.
+- `reconciliation_required`: yêu cầu có thể đã đến provider/Facebook. Đối chiếu bill, prediction ID hoặc bài đã đăng trước khi kết luận; không tạo yêu cầu tính phí/đăng thứ hai chỉ vì chưa thấy phản hồi. Chỉ super admin có MFA và membership trong workspace được ghi kết quả đối soát/actual units, có audit; workspace owner không tự giải phóng reservation này.
 - `setup_required` / `missing_media`: kiểm tra R2 binding, file gốc và cấu hình triển khai.
 
 ## Handover cho người vận hành
