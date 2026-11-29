@@ -14,17 +14,17 @@
 | Trường | Giá trị ban đầu |
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
-| Commit đã kiểm chứng gần nhất | e50b4ae27643ca2a577ae4950f4dabf3dbe6a614 — CI GitHub PASS |
+| Commit đã kiểm chứng gần nhất | 4baafaed74404494a88225b6dd2af207ef8fdaee — CI/deploy/smoke staging và production PASS |
 | Phase hiện tại | P00 |
 | Task tiếp theo | P01-T05: push CI/CD; P00-T03/T04 còn live gate |
-| Task đang thực hiện | P01-T06: security headers/cache trên static assets; xác minh deploy mới |
+| Task đang thực hiện | P02-T03: sửa email activation callback; chờ CI/deploy bản sửa; P01 migration dry-run CI |
 | Task đã kiểm chứng gần nhất | P02-T04: signature/issuer/audience/expiry + live membership/tenant/suspend PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
 | Blocker | BLK-001 RESOLVED: token CI đã deploy staging/production; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/MFA/pilot/restore |
 | Lệnh kiểm tra gần nhất và kết quả | pnpm test: 33 PASS; E2E: 6 PASS; live staging: 12 PASS; CI GitHub PASS; audit: 0 vulnerabilities; build PASS |
 | Việc tiếp theo | Chạy CI trên GitHub, migrate đúng environment, bootstrap admin, kiểm chứng live gates; không coi scaffold là V1 hoàn thành |
-| Cập nhật gần nhất | 29/11/2026 — triển khai local, tạo repo và hai Supabase projects; chưa go-live |
+| Cập nhật gần nhất | 29/11/2026 — app nền đã online staging/production; V1 đầy đủ chưa nghiệm thu |
 
 **Trạng thái hợp lệ:** `NOT_STARTED`, `IN_PROGRESS`, `READY_FOR_VERIFICATION`, `BLOCKED`, `VERIFIED`. Checkbox chỉ đánh `[x]` sau khi đã có bằng chứng đúng phạm vi của task/gate.
 
@@ -734,7 +734,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P01-T04 — Tạo môi trường local/staging/production
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo môi trường local/staging/production; cấu hình bindings, /api/health và git SHA.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -752,7 +752,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P01-T06 — Cấu hình domain, cache static assets
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Cấu hình domain, cache static assets; API riêng tư no-store; viết runbook deploy và rollback app.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -777,9 +777,9 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ### Gate đóng P01
 
-- [ ] **P01-G01** — Build/checks local và CI chạy thật.
-- [ ] **P01-G02** — Push branch đúng tự deploy staging/production khi tài khoản cloud đã sẵn sàng.
-- [ ] **P01-G03** — API/SPA routing, commit SHA và private caching đúng.
+- [x] **P01-G01** — Build/checks local và CI chạy thật.
+- [x] **P01-G02** — Push branch đúng tự deploy staging/production khi tài khoản cloud đã sẵn sàng.
+- [x] **P01-G03** — API/SPA routing, commit SHA và private caching đúng.
 
 **Bàn giao P01:** ghi trạng thái phase, task đã verified, gate chưa đạt, blocker bên ngoài, commit và việc tiếp theo vào mục A cùng nhật ký.
 
@@ -1906,3 +1906,14 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Live staging 12 checks PASS qua Worker Cloudflare thật, gồm JWT/tenant/Data API, BOT signal/draft/case/read/revoke và MFA AAL2 admin. Synthetic fixtures được suspend/ban sau test; không thay live AI/source gate.
 - P01-T06 IN_PROGRESS: kiểm tra deployment phát hiện static asset responses bypass Hono middleware nên HTML thiếu CSP và asset dùng cache mặc định. Thêm public/_headers đúng cơ chế Cloudflare Assets, thêm smoke kiểm tra CSP/frame protection/immutable JS; chờ CI/deploy để verify. API no-store/auth/routing/SHA đã PASS.
 - release_ready vẫn false: app nền đã online, V1/automation/MCP/pilot chưa nghiệm thu.
+
+
+### Nhật ký triển khai 29/11/2026 — deploy/security/CI failure gate
+
+- P01-T04/T06 VERIFIED: hai môi trường trỏ đúng Supabase riêng; health/version khớp SHA; API/SPA routes, auth/no-store, CSP/frame protection và immutable JS asset cache PASS trên URLs thật.
+- CI main https://github.com/tanoshitest/social-crm-ai/actions/runs/46246317869 và develop https://github.com/tanoshitest/social-crm-ai/actions/runs/46246322133 SUCCESS; deploy tự động https://github.com/tanoshitest/social-crm-ai/actions/runs/46246418926 và https://github.com/tanoshitest/social-crm-ai/actions/runs/46246431521 SUCCESS với SHA 4baafae. Không deploy ngoài GitHub Actions.
+- P01-G01/G02/G03 VERIFIED bằng build/checks/real branch push/deploy/smoke. P01-T05 thêm bước preview --dry-run migration trước apply trong workflow; chờ run mới để đóng toàn task/phase.
+- CI failure drill: draft PR https://github.com/tanoshitest/social-crm-ai/pull/1 trên nhánh riêng có lỗi TypeScript có chủ đích. Run https://github.com/tanoshitest/social-crm-ai/actions/runs/46246367753: lint SUCCESS, typecheck FAILURE, test/build/E2E SKIPPED, không có deploy cho SHA daf9a4c. PR CLOSED, chưa merge; remote branch thử nghiệm đã xóa, main/develop không nhận lỗi thử nghiệm.
+- P02-T03 IN_PROGRESS: kiểm tra source SDK phát hiện PKCE client từ chối fragment callback mặc định của email invite. Giữ Supabase SPA/PKCE cho flow thường; xử lý riêng token_hash invite/recovery qua verifyOtp, fragment invite/recovery qua setSession được Supabase xác minh; xóa credential khỏi URL ngay; lỗi hết hạn hiển thị rõ. Không thêm BFF hoặc endpoint tự nâng quyền.
+- E2E callback token_hash thành công/hết hạn đã PASS ở ba viewport (12 E2E gồm regression cũ); bổ sung test legacy fragment callback. Live staging script hiện 13 PASS, thêm generate recovery link không gửi email → verify → đặt password fixture → replay bị chặn. Không đưa activation token vào source/audit/log hoặc email.
+- Bản sửa callback và migration dry-run đang chờ CI/deploy; tạo activation link cho super admin sau khi bản sửa online. MFA user vẫn phải tự enroll; provider AI/source live gate và P05–P10 vẫn chưa hoàn tất.

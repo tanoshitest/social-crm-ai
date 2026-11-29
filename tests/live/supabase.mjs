@@ -114,6 +114,36 @@ try {
     assert.equal(token.split('.').length, 3);
     assert.equal(sessions[0].user.id, users[0].id);
   });
+  await test('one-time recovery link verifies, can set password and cannot be replayed', async () => {
+    const link = ok(
+      await call('/auth/v1/admin/generate_link', {
+        method: 'POST',
+        body: { type: 'recovery', email: users[2].email, redirect_to: origin + '/auth/reset' },
+      }),
+    );
+    assert.equal(typeof link.hashed_token, 'string');
+    const verified = ok(
+      await call('/auth/v1/verify', {
+        token: anon,
+        method: 'POST',
+        body: { type: 'recovery', token_hash: link.hashed_token },
+      }),
+    );
+    assert.equal(verified.user.id, users[2].id);
+    ok(
+      await call('/auth/v1/user', {
+        token: verified.access_token,
+        method: 'PUT',
+        body: { password: randomBytes(32).toString('base64url') },
+      }),
+    );
+    const replay = await call('/auth/v1/verify', {
+      token: anon,
+      method: 'POST',
+      body: { type: 'recovery', token_hash: link.hashed_token },
+    });
+    assert.ok(replay.status >= 400);
+  });
   await test('direct Data API isolates tenant reads', async () => {
     const records = ok(await call('/rest/v1/contacts?select=id,workspace_id', { token }));
     assert.deepEqual(

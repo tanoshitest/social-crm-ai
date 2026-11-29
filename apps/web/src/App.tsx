@@ -46,7 +46,7 @@ import {
 import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, Modal } from '@crm/ui';
 import { industryPacks, scopes } from '@crm/contracts';
 import { previewCsv } from '@crm/connectors';
-import { api, auth, setupAuth, text, date, type AppConfig, type Row } from './api';
+import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
 import { PasswordActivation, MfaPanel } from './security';
 type Workspace = { id: string; name: string; pack_key: string; timezone: string; role: string };
@@ -99,6 +99,7 @@ export function App() {
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<AppConfig>('/config') });
   const [session, setSession] = useState<Session | null>(null),
     [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [demo, setDemo] = useState(location.pathname.startsWith('/demo'));
   useEffect(() => {
     if (!config.data) return;
@@ -107,13 +108,17 @@ export function App() {
       setAuthReady(true);
       return;
     }
-    void client.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    });
+    void initialSession()
+      .then((value) => {
+        setSession(value);
+        setAuthReady(true);
+      })
+      .catch((error: Error) => {
+        setAuthError(error.message);
+        setAuthReady(true);
+      });
     const { data } = client.auth.onAuthStateChange((_event, value) => {
       setSession(value);
-      setAuthReady(true);
     });
     return () => data.subscription.unsubscribe();
   }, [config.data]);
@@ -128,6 +133,12 @@ export function App() {
       <div className="boot">
         <LoadingState />
       </div>
+    );
+  if (authError)
+    return (
+      <main className="boot">
+        <ErrorState message={authError} retry={() => location.assign('/')} />
+      </main>
     );
   if (!demo && !session)
     return (

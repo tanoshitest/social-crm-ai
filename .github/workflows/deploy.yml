@@ -39,6 +39,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm preflight
       - run: pnpm build
+      - name: Preview pending migrations
+        run: npx --yes supabase@3.4.0 db push --remote="$DATABASE_URL" --dry-run --skip-vault --yes
       - name: Expand schema before deploying producer
         run: npx --yes supabase@3.4.0 db push --remote="$DATABASE_URL" --skip-vault --yes
       - name: Deploy reviewed app artifact
