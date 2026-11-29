@@ -62,9 +62,10 @@ function useRuntime() {
   if (!value) throw new Error('Missing runtime');
   return value;
 }
-function useRows(table: string) {
+function useRows(table: string, enabled = true) {
   const runtime = useRuntime();
   return useQuery({
+    enabled,
     queryKey: ['records', runtime.workspace.id, table, runtime.demo],
     queryFn: async () =>
       runtime.demo
@@ -394,19 +395,21 @@ function WorkspaceApp({
             <ChevronDown size={14} />
           </div>
           <nav aria-label="Module chính">
-            {modules.map((item) => (
-              <div key={item.id}>
-                {item.section && <div className="nav-section">{item.section}</div>}
-                <button
-                  className={'nav-item ' + (module === item.id ? 'active' : '')}
-                  onClick={() => navigate(item.id)}
-                >
-                  <item.icon size={18} strokeWidth={1.65} />
-                  <span>{item.name}</span>
-                  {module === item.id && <span className="nav-active-mark" />}
-                </button>
-              </div>
-            ))}
+            {modules
+              .filter((item) => workspace.id !== 'platform' || item.id === 'admin')
+              .map((item) => (
+                <div key={item.id}>
+                  {item.section && <div className="nav-section">{item.section}</div>}
+                  <button
+                    className={'nav-item ' + (module === item.id ? 'active' : '')}
+                    onClick={() => navigate(item.id)}
+                  >
+                    <item.icon size={18} strokeWidth={1.65} />
+                    <span>{item.name}</span>
+                    {module === item.id && <span className="nav-active-mark" />}
+                  </button>
+                </div>
+              ))}
           </nav>
           <div className="sidebar-bottom">
             <div className="sidebar-help">
@@ -2160,9 +2163,9 @@ function CreateDialog({
     client = useQueryClient(),
     [pending, setPending] = useState(false),
     [error, setError] = useState(''),
-    pipelines = useRows('pipelines'),
-    stages = useRows('stages'),
-    contacts = useRows('contacts');
+    pipelines = useRows('pipelines', kind === 'case' && open),
+    stages = useRows('stages', kind === 'case' && open),
+    contacts = useRows('contacts', kind === 'case' && open);
   const labels = {
     case: 'Tạo hồ sơ mới',
     contact: 'Tạo người liên hệ',

@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: database-${{ inputs.environment }}
+  group: release-${{ inputs.environment }}
   cancel-in-progress: false
 jobs:
   database:

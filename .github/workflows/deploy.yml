@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: deploy-${{ github.event.workflow_run.head_branch }}
+  group: release-${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
   cancel-in-progress: false
 jobs:
   deploy:

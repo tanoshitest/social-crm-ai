@@ -6,6 +6,13 @@ const env = {
   ASSETS: { fetch: async () => new Response('<html>SPA</html>') },
 };
 describe('HTTP routing and setup gates', () => {
+  it('documents both case operations from shared schemas', async () => {
+    const response = await app.request('/api/v1/openapi.json', {}, env);
+    const doc = (await response.json()) as { paths: Record<string, Record<string, unknown>> };
+    expect(doc.paths['/cases'].get).toBeTruthy();
+    expect(doc.paths['/cases'].post).toBeTruthy();
+    expect(doc.paths['/cases/{id}'].patch).toBeTruthy();
+  });
   it('returns SHA and no secret configuration', async () => {
     const response = await app.request('/api/health', {}, env);
     expect(response.status).toBe(200);

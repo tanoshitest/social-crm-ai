@@ -151,4 +151,85 @@ describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => 
     ).rejects.toThrow('version_conflict');
     expect((await db.query('select * from public.stage_history')).rows).toHaveLength(1);
   });
+  it('approval binds the database-computed digest and is invalidated by an edit', async () => {
+    await identity(b);
+    async function act(action: string, payload: unknown, key: string) {
+      return (
+        await db.query<{ result: { id: string; current_version: number } }>(
+          "select crm_mutate($1,$2,'user',null,$3,$4,$5,repeat('a',64)) as result",
+          [wb, b, action, JSON.stringify(payload), key],
+        )
+      ).rows[0].result;
+    }
+    const item = await act(
+      'draft.create',
+      { title: 'Test', body: 'Approved content', checksum: 'forged-client-checksum' },
+      'draft-create-1',
+    );
+    const stored = await db.query<{ checksum: string }>(
+      'select checksum from public.content_versions where content_item_id=$1',
+      [item.id],
+    );
+    expect(stored.rows[0].checksum).not.toBe('forged-client-checksum');
+    await act('draft.review', { id: item.id, version: 1 }, 'draft-review-1');
+    await act('draft.approve', { id: item.id, version: 1 }, 'draft-approve-1');
+    expect(
+      (
+        await db.query<{ status: string }>(
+          'select status from public.approvals where content_item_id=$1',
+          [item.id],
+        )
+      ).rows[0].status,
+    ).toBe('approved');
+    await act(
+      'draft.edit',
+      { id: item.id, version: 1, body: 'New content', checksum: 'forged' },
+      'draft-edit-1',
+    );
+    expect(
+      (
+        await db.query<{ status: string }>(
+          'select status from public.approvals where content_item_id=$1',
+          [item.id],
+        )
+      ).rows[0].status,
+    ).toBe('invalidated');
+    await expect(
+      act('draft.approve', { id: item.id, version: 1 }, 'draft-approve-2'),
+    ).rejects.toThrow('version_conflict');
+  });
+  it('rolls back job, idempotency and reservation when runtime is disabled', async () => {
+    await db.exec(
+      `reset role;insert into public.provider_connections(id,workspace_id,owner_user_id,label,provider,model,masked_key,status) values('50000000-0000-4000-8000-000000000001','${wa}','${a}','Fixture','openai','fixture','masked','VERIFIED');insert into public.brand_profiles(id,workspace_id,name) values('60000000-0000-4000-8000-000000000001','${wa}','Fixture')`,
+    );
+    await identity(a);
+    const payload = {
+      type: 'content.generate',
+      provider_connection_id: '50000000-0000-4000-8000-000000000001',
+      input: { brand_profile_id: '60000000-0000-4000-8000-000000000001', source_ids: [] },
+    };
+    await expect(
+      db.query(
+        "select crm_mutate($1,$2,'user',null,'job.create',$3,'guarded-job-1',repeat('a',64))",
+        [wa, a, JSON.stringify(payload)],
+      ),
+    ).rejects.toThrow('capability_unavailable');
+    await db.exec('reset role');
+    expect((await db.query('select * from public.budget_reservations')).rows).toHaveLength(0);
+    expect((await db.query('select * from public.jobs')).rows).toHaveLength(0);
+    expect((await db.query('select * from public.outbox_events')).rows).toHaveLength(0);
+    expect(
+      (await db.query("select * from public.idempotency_records where key='guarded-job-1'")).rows,
+    ).toHaveLength(0);
+  });
+  it('budget reservations reject overdraft inside the locked transaction', async () => {
+    await db.exec(
+      `reset role;update public.workspaces set monthly_budget_units=10 where id='${wa}'`,
+    );
+    await db.query('select private.reserve_budget($1,$2,7)', [wa, a]);
+    await expect(db.query('select private.reserve_budget($1,$2,7)', [wa, a])).rejects.toThrow(
+      'budget_exceeded',
+    );
+    expect((await db.query('select * from public.budget_reservations')).rows).toHaveLength(1);
+  });
 });

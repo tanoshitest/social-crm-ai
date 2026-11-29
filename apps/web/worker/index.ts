@@ -555,44 +555,64 @@ const openapi = {
       JobInput: z.toJSONSchema(jobInput),
     },
   },
-  paths: Object.fromEntries(
-    [
-      ['/me', 'get', null],
-      ['/capabilities', 'get', null],
-      ['/cases', 'get', null],
-      ['/cases', 'post', 'CaseInput'],
-      ['/cases/{id}', 'patch', 'CasePatch'],
-      ['/signals/batch', 'post', 'SignalBatch'],
-      ['/content/drafts', 'post', 'DraftInput'],
-      ['/jobs', 'post', 'JobInput'],
-      ['/jobs/{id}', 'get', null],
-    ].map(([path, method, schema]) => [
-      path,
-      {
-        [method!]: {
-          ...(schema
-            ? {
-                requestBody: {
-                  required: true,
-                  content: {
-                    'application/json': { schema: { $ref: '#/components/schemas/' + schema } },
-                  },
-                },
-              }
-            : {}),
-          responses: {
-            '200': { description: 'Success' },
-            '201': { description: 'Created' },
-            '202': { description: 'Accepted' },
-            '401': { description: 'Invalid credential' },
-            '403': { description: 'Permission denied' },
-            '409': { description: 'Conflict' },
-            '422': { description: 'Invalid input' },
-            '429': { description: 'Quota' },
-          },
-        },
-      },
-    ]),
-  ),
+  paths: buildOpenApiPaths(),
 };
+function buildOpenApiPaths() {
+  const result: Record<string, Record<string, unknown>> = {};
+  const routes: [string, string, string | null][] = [
+    ['/me', 'get', null],
+    ['/capabilities', 'get', null],
+    ['/cases', 'get', null],
+    ['/cases', 'post', 'CaseInput'],
+    ['/cases/{id}', 'patch', 'CasePatch'],
+    ['/signals/batch', 'post', 'SignalBatch'],
+    ['/content/drafts', 'post', 'DraftInput'],
+    ['/jobs', 'post', 'JobInput'],
+    ['/jobs/{id}', 'get', null],
+  ];
+  for (const [path, method, schema] of routes) {
+    const parameters: unknown[] = [];
+    if (path.includes('{id}'))
+      parameters.push({
+        name: 'id',
+        in: 'path',
+        required: true,
+        schema: { type: 'string', format: 'uuid' },
+      });
+    if (schema)
+      parameters.push({
+        name: 'Idempotency-Key',
+        in: 'header',
+        required: true,
+        schema: { type: 'string', minLength: 8, maxLength: 200 },
+      });
+    result[path] ??= {};
+    result[path][method] = {
+      parameters,
+      ...(schema
+        ? {
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/' + schema } },
+              },
+            },
+          }
+        : {}),
+      responses: Object.fromEntries(
+        [
+          ['200', 'Success'],
+          ['201', 'Created'],
+          ['202', 'Accepted when runtime enabled'],
+          ['401', 'Invalid credential'],
+          ['403', 'Permission denied'],
+          ['409', 'Version/idempotency conflict'],
+          ['422', 'Validation error or capability unavailable'],
+          ['429', 'Quota exceeded'],
+        ].map(([code, description]) => [code, { description }]),
+      ),
+    };
+  }
+  return result;
+}
 export default app;

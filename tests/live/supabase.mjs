@@ -1,6 +1,6 @@
 // Run only against staging. Creates synthetic users without sending email.
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 const url = process.env.SUPABASE_URL,
   anon = process.env.SUPABASE_ANON_KEY,
   service = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -28,12 +28,15 @@ async function call(path, { token = service, method = 'GET', body, headers = {} 
   } catch {
     data = null;
   }
-  return { status: response.status, data };
+  return { status: response.status, data, serverDate: response.headers.get('date') };
 }
 function ok(response) {
   assert.ok(
     response.status < 300,
-    'Supabase operation failed (' + response.status + '): ' + (response.data?.code ?? 'unknown'),
+    'Supabase operation failed (' +
+      response.status +
+      '): ' +
+      (response.data?.error_code ?? response.data?.msg ?? response.data?.code ?? 'unknown'),
   );
   return response.data;
 }
@@ -250,6 +253,34 @@ try {
       }),
     });
     assert.equal(draft.status, 201);
+    const pipeline = ok(
+      await call('/rest/v1/pipelines', {
+        method: 'POST',
+        body: { workspace_id: wb.id, name: 'Fixture pipeline', case_type: 'recruitment' },
+      }),
+    )[0];
+    const stage = ok(
+      await call('/rest/v1/stages', {
+        method: 'POST',
+        body: { workspace_id: wb.id, pipeline_id: pipeline.id, name: 'Potential', position: 0 },
+      }),
+    )[0];
+    const caseResponse = await fetch(origin + '/api/v1/cases', {
+      method: 'POST',
+      headers: { ...botHeaders, 'Idempotency-Key': 'case-' + runId },
+      body: JSON.stringify({
+        title: 'Synthetic candidate case',
+        pipeline_id: pipeline.id,
+        stage_id: stage.id,
+        case_type: 'recruitment',
+        contact_id: contactB.id,
+      }),
+    });
+    assert.equal(caseResponse.status, 201);
+    const createdCase = await caseResponse.json();
+    const list = await fetch(origin + '/api/v1/cases', { headers: botHeaders });
+    assert.equal(list.status, 200);
+    assert.equal((await list.json()).data[0].id, createdCase.id);
     const denied = await fetch(origin + '/api/admin/workspaces', { headers: botHeaders });
     assert.equal(denied.status, 403);
     const revoke = await fetch(origin + '/api/v1/bot-keys/' + key.id + '/revoke', {
@@ -272,6 +303,65 @@ try {
       headers: { Authorization: 'Bearer ' + token, 'X-Workspace-Id': wa.id },
     });
     assert.equal(response.status, 403);
+  });
+  await test('live MFA gate and platform provisioning use verified AAL2', async () => {
+    ok(await call('/rest/v1/platform_admins', { method: 'POST', body: { user_id: users[1].id } }));
+    const token = sessions[1].access_token;
+    const before = await fetch(origin + '/api/admin/workspaces', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    assert.equal(before.status, 403);
+    const factor = ok(
+      await call('/auth/v1/factors', {
+        token,
+        method: 'POST',
+        body: { factor_type: 'totp', friendly_name: 'Synthetic MFA fixture' },
+      }),
+    );
+    const challengeResponse = await call('/auth/v1/factors/' + factor.id + '/challenge', {
+      token,
+      method: 'POST',
+      body: {},
+    });
+    const challenge = ok(challengeResponse);
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bitString = '';
+    for (const char of factor.totp.secret.toUpperCase().replace(/=+$/, ''))
+      bitString += alphabet.indexOf(char).toString(2).padStart(5, '0');
+    const secret = Buffer.from(bitString.match(/.{8}/g).map((bits) => parseInt(bits, 2)));
+    const serverNow = challengeResponse.serverDate
+      ? Date.parse(challengeResponse.serverDate)
+      : Date.now();
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(serverNow / 30000)));
+    const hmac = createHmac('sha1', secret).update(counter).digest(),
+      offset = hmac[hmac.length - 1] & 15;
+    const code = String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
+    const verified = ok(
+      await call('/auth/v1/factors/' + factor.id + '/verify', {
+        token,
+        method: 'POST',
+        body: { challenge_id: challenge.id, code },
+      }),
+    );
+    const after = await fetch(origin + '/api/admin/workspaces', {
+      headers: { Authorization: 'Bearer ' + verified.access_token },
+    });
+    assert.equal(after.status, 200);
+    const created = await fetch(origin + '/api/admin/workspaces', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + verified.access_token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'MFA fixture ' + runId,
+        pack_key: 'education',
+        timezone: 'Asia/Ho_Chi_Minh',
+      }),
+    });
+    assert.equal(created.status, 201);
+    fixtures.push((await created.json()).id);
   });
   console.log(
     `LIVE STAGING: ${passed} checks passed. Synthetic fixtures run ${runId}; no email sent.`,
