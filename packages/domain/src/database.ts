@@ -26,6 +26,11 @@ export function databaseError(error: { message: string; code?: string } | null) 
     invalid_guardian: [422, 'Học viên không thuộc người liên hệ này.'],
     invalid_evidence: [422, 'Nguồn không thuộc workspace hiện tại.'],
     required_field_missing: [422, 'Thiếu trường bắt buộc cho bước này.'],
+    account_not_found: [422, 'Chưa có tài khoản với email này. Hãy tạo lời mời cho người mới.'],
+    membership_exists: [409, 'Người này đã thuộc workspace. Hãy cập nhật thành viên hiện có.'],
+    invitation_pending: [409, 'Lời mời đang được xử lý. Kiểm tra lịch sử trước khi thử lại.'],
+    workspace_unavailable: [422, 'Workspace đang bị khóa hoặc không tồn tại.'],
+    invalid_invitation_state: [409, 'Lời mời đã thay đổi trạng thái. Hãy tải lại.'],
   };
   const match = Object.keys(codes).find((c) => error.message === c);
   if (match) {

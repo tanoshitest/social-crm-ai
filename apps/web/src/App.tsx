@@ -48,13 +48,16 @@ import { industryPacks, scopes } from '@crm/contracts';
 import { previewCsv } from '@crm/connectors';
 import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
-import { PasswordActivation, MfaPanel } from './security';
+import { PasswordActivation } from './security';
+import { AdminConsole } from './admin';
 type Workspace = { id: string; name: string; pack_key: string; timezone: string; role: string };
 type Runtime = {
   demo: boolean;
   session: Session | null;
   workspace: Workspace;
   notify: (message: string) => void;
+  platformAdmin: boolean;
+  openWorkspace: (id: string) => void;
 };
 const RuntimeContext = createContext<Runtime | null>(null);
 function useRuntime() {
@@ -96,6 +99,7 @@ function currentModule() {
   return path[0] === 'demo' ? (path[1] ?? 'overview') : (path[0] ?? 'overview');
 }
 export function App() {
+  const queryClient = useQueryClient();
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<AppConfig>('/config') });
   const [session, setSession] = useState<Session | null>(null),
     [authReady, setAuthReady] = useState(false);
@@ -117,11 +121,14 @@ export function App() {
         setAuthError(error.message);
         setAuthReady(true);
       });
-    const { data } = client.auth.onAuthStateChange((_event, value) => {
+    const { data } = client.auth.onAuthStateChange((event, value) => {
       setSession(value);
+      if (event === 'SIGNED_OUT') queryClient.clear();
+      if (event === 'TOKEN_REFRESHED')
+        void queryClient.invalidateQueries({ queryKey: ['mfa-assurance'] });
     });
     return () => data.subscription.unsubscribe();
-  }, [config.data]);
+  }, [config.data, queryClient]);
   if (config.isError)
     return (
       <div className="boot">
@@ -322,19 +329,21 @@ function WorkspaceApp({
         data: { role: string; workspaces: Workspace }[];
         platform_admin: boolean;
       }>('/v1/workspaces', { session });
-      if (!result.data.length && result.platform_admin)
-        return [
-          {
-            id: 'platform',
-            name: 'Quản trị nền tảng',
-            role: 'platform_admin',
-            pack_key: 'sales',
-            timezone: 'Asia/Ho_Chi_Minh',
-          },
-        ];
-      return result.data
+      const memberships = result.data
         .filter((m) => m.workspaces)
         .map((m) => ({ ...m.workspaces, role: m.role }));
+      return result.platform_admin
+        ? [
+            ...memberships,
+            {
+              id: 'platform',
+              name: 'Quản trị nền tảng',
+              role: 'platform_admin',
+              pack_key: 'sales',
+              timezone: 'Asia/Ho_Chi_Minh',
+            },
+          ]
+        : memberships;
     },
   });
   useEffect(() => {
@@ -374,9 +383,22 @@ function WorkspaceApp({
       </div>
     );
   const activeModule = workspace.id === 'platform' ? 'admin' : module;
+  const platformAdmin = !demo && !!workspaces.data?.some((w) => w.id === 'platform');
   const active = modules.find((m) => m.id === activeModule) ?? modules[0];
   return (
-    <RuntimeContext.Provider value={{ demo, session, workspace, notify: setToast }}>
+    <RuntimeContext.Provider
+      value={{
+        demo,
+        session,
+        workspace,
+        notify: setToast,
+        platformAdmin,
+        openWorkspace: (id) => {
+          setWorkspaceId(id);
+          navigate('overview');
+        },
+      }}
+    >
       <div className="app-shell">
         <aside className="sidebar">
           <a className="brand" href={demo ? '/demo' : '/'}>
@@ -407,7 +429,11 @@ function WorkspaceApp({
           </div>
           <nav aria-label="Module chính">
             {modules
-              .filter((item) => workspace.id !== 'platform' || item.id === 'admin')
+              .filter(
+                (item) =>
+                  (workspace.id !== 'platform' || item.id === 'admin') &&
+                  (item.id !== 'admin' || demo || platformAdmin),
+              )
               .map((item) => (
                 <div key={item.id}>
                   {item.section && <div className="nav-section">{item.section}</div>}
@@ -2116,45 +2142,17 @@ function WorkspaceSettings() {
 function Admin() {
   const r = useRuntime(),
     [open, setOpen] = useState(false);
-  const rows = useQuery({
-    queryKey: ['admin-workspaces', r.session?.user.id],
-    queryFn: () => api<{ data: Row[] }>('/admin/workspaces', r),
-    enabled: !r.demo,
-  });
   return (
     <>
-      <PageHeading
-        eyebrow="QUẢN TRỊ NỀN TẢNG"
-        title="Workspaces & tài khoản"
-        description="Chỉ super admin đã xác thực MFA mới có quyền cấp và khóa truy cập."
-        actions={
-          <Button disabled={r.demo || rows.isError} onClick={() => setOpen(true)}>
-            <Plus size={16} /> Tạo workspace
-          </Button>
-        }
+      <AdminConsole runtime={r} onCreate={() => setOpen(true)} />
+      <CreateDialog
+        kind="workspace"
+        open={open}
+        onOpenChange={setOpen}
+        onCreated={(row) => {
+          if (row.self_member) r.openWorkspace(row.id);
+        }}
       />
-      {!r.demo && <MfaPanel />}
-      {r.demo ? (
-        <div className="notice">
-          Màn quản trị yêu cầu tài khoản thật, platform role và MFA. Bản minh họa không cấp quyền
-          quản trị.
-        </div>
-      ) : (
-        <RecordState query={rows}>
-          <section className="workbench">
-            <DataTable
-              data={rows.data?.data ?? []}
-              columns={[
-                { accessorKey: 'name', header: 'Workspace' },
-                { accessorKey: 'pack_key', header: 'Ngành' },
-                { accessorKey: 'status', header: 'Trạng thái' },
-                { accessorKey: 'monthly_budget_units', header: 'Hạn mức usage' },
-              ]}
-            />
-          </section>
-        </RecordState>
-      )}
-      <CreateDialog kind="workspace" open={open} onOpenChange={setOpen} />
     </>
   );
 }
@@ -2239,7 +2237,12 @@ function CreateDialog({
         };
       } else {
         path = '/admin/workspaces';
-        payload = { name: v('name'), pack_key: v('pack_key'), timezone: v('timezone') };
+        payload = {
+          name: v('name'),
+          pack_key: v('pack_key'),
+          timezone: v('timezone'),
+          self_member: d.get('self_member') === 'on',
+        };
       }
       const result = await api<Row>(path, { ...r, method: 'POST', data: payload });
       form.reset();
@@ -2415,6 +2418,10 @@ function CreateDialog({
               <Field label="Múi giờ">
                 <input name="timezone" defaultValue="Asia/Ho_Chi_Minh" required />
               </Field>
+              <label className="checkbox-field span-two">
+                <input name="self_member" type="checkbox" defaultChecked />
+                <span>Tôi là owner và trực tiếp sử dụng workspace này</span>
+              </label>
             </>
           )}
         </div>

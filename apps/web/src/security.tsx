@@ -53,21 +53,25 @@ export function PasswordActivation() {
     </main>
   );
 }
-export function MfaPanel() {
-  const client = useQueryClient(),
-    [factor, setFactor] = useState(''),
-    [qr, setQr] = useState(''),
-    [message, setMessage] = useState(''),
-    [pending, setPending] = useState(false);
-  const assurance = useQuery({
-    queryKey: ['mfa-assurance'],
+export function useMfaAssurance(userId?: string) {
+  return useQuery({
+    queryKey: ['mfa-assurance', userId],
     queryFn: async () => {
       if (!auth) throw new Error('Chưa đăng nhập.');
       const { data, error } = await auth.auth.mfa.getAuthenticatorAssuranceLevel();
       if (error) throw error;
       return data;
     },
+    enabled: !!auth,
   });
+}
+export function MfaPanel({ userId }: { userId?: string }) {
+  const client = useQueryClient(),
+    [factor, setFactor] = useState(''),
+    [qr, setQr] = useState(''),
+    [message, setMessage] = useState(''),
+    [pending, setPending] = useState(false);
+  const assurance = useMfaAssurance(userId);
   async function prepare() {
     if (!auth) return;
     setPending(true);

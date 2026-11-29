@@ -16,12 +16,12 @@
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
 | Commit đã kiểm chứng gần nhất | f7d950d4fc4418d1d9ad844e57e79bdfbb829778 — CI/dry-run/migrate/deploy/smoke hai môi trường PASS |
 | Phase hiện tại | P02; P01 VERIFIED, các live gate P00 vẫn BLOCKED |
-| Task tiếp theo | User kích hoạt admin/MFA; hoàn thiện P02/P03 và cấp AI key/source cho live gate P00/P04 |
-| Task đang thực hiện | P02-T03: bàn giao activation; kiểm chứng mật khẩu/MFA của admin thật còn chờ user |
+| Task tiếp theo | Hoàn thiện P02 quản trị và P03 CRM theo yêu cầu CRM trước; AI/source live gate tiếp tục chờ |
+| Task đang thực hiện | P02-T05/T06: quản trị workspace, thành viên, hạn mức, lời mời thủ công và audit; kiểm thử trước staging |
 | Task đã kiểm chứng gần nhất | P02-T04: signature/issuer/audience/expiry + live membership/tenant/suspend PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
-| Blocker | BLK-001 RESOLVED: token CI đã deploy staging/production; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/MFA/pilot/restore |
+| Blocker | BLK-001 RESOLVED; MFA admin production đã verified; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/pilot/restore |
 | Lệnh kiểm tra gần nhất và kết quả | CI: 33 tests + 15 E2E PASS; live staging 13 PASS; dry-run/migrate/deploy/smoke hai môi trường PASS |
 | Việc tiếp theo | User đặt mật khẩu và MFA; cung cấp AI key/model/source; tiếp tục task còn mở, chưa nghiệm thu V1 |
 | Cập nhật gần nhất | 29/11/2026 — app nền đã online staging/production; V1 đầy đủ chưa nghiệm thu |
@@ -1926,3 +1926,9 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Live staging script 13 PASS qua Cloudflare/Supabase thật. Kiểm tra bổ sung riêng: account fixture chưa confirm email/chưa có password → admin generate recovery link không gửi mail → verify một lần → user đặt password → login thành công; fixture sau test bị ban. Không dùng fixture để xác nhận MFA của admin thật.
 - Bản hiện tại đã online nhưng release_ready vẫn false. Super admin production đã bootstrap, bước user tự đặt password và enroll MFA còn chờ. Activation link/token được bàn giao riêng cho user, không lưu trong source, audit hoặc docs.
 - Không đóng P00/P02–P10 bằng việc deploy thành công. Blocker AI/source, SMTP nếu cần gửi mail, branch protection và pilot/restore/runtime/client gate còn mở. P02-T03 chưa tick VERIFIED vì invite/reset/refresh/logout/suspend và vận hành user thật chưa đủ toàn bộ acceptance.
+
+### 29/11/2026 — P02-T05/T06 quản trị workspace (đang kiểm chứng staging)
+- User xác nhận hoàn tất MFA. Auth admin GET user production xác nhận email confirmed và TOTP factor verified; không lấy OTP/password của user. User chọn hoàn thiện CRM trước, chưa có AI key.
+- Migration 011: human RPC kiểm tra platform role + AAL2, quản trị thành viên/hạn mức, optional self membership khi tạo workspace; invitation state/idempotency/reconciliation; audit cùng transaction. Link/token không lưu database hoặc audit.
+- UI quản trị chỉ query danh sách sau AAL2, giữ workspace quản trị khi admin có membership thật; có form thành viên, quota/status, lịch sử và link kích hoạt thủ công một lần. Email SMTP chưa kiểm chứng.
+- Local: lint/typecheck PASS; Vitest 37 PASS (16 PostgreSQL/PGlite); admin browser tests 2 PASS ở 1366px; build PASS. Chờ full browser CI, remote migration và live provisioning trước khi tick task.

@@ -26,10 +26,12 @@ import {
   apiKeyInput,
   workspaceInput,
   inviteInput,
+  adminMemberInput,
+  adminLimitsInput,
   uuid,
 } from '@crm/contracts';
 import { authenticate } from './auth';
-import { requirePlatformAdmin, inviteUser } from './auth-admin';
+import { requirePlatformAdmin, inviteUser, activationLink } from './auth-admin';
 import type { Env, Variables } from './env';
 import {
   createProvider,
@@ -481,31 +483,49 @@ app.get('/api/admin/workspaces', async (c) => {
 });
 app.post('/api/admin/workspaces', async (c) => {
   const input = await body(c, workspaceInput);
-  const { data, error } = await c
-    .get('db')
-    .rpc('admin_action', { p_action: 'workspace.create', p_payload: input });
+  const { data, error } = await c.get('db').rpc('admin_create_workspace', { p_payload: input });
   databaseError(error);
   return c.json(data, 201);
 });
 app.patch('/api/admin/workspaces/:id', async (c) => {
-  const input = await body(
-    c,
-    z
-      .object({
-        status: z.enum(['active', 'suspended']).optional(),
-        monthly_budget_units: z.number().int().nonnegative().optional(),
-      })
-      .strict(),
-  );
-  const { data, error } = await c.get('db').rpc('admin_action', {
-    p_action: 'workspace.update',
-    p_payload: { ...input, id: uuid.parse(c.req.param('id')) },
+  const input = await body(c, adminLimitsInput);
+  const { data, error } = await c.get('db').rpc('admin_workspace_limits', {
+    p_workspace: uuid.parse(c.req.param('id')),
+    p_payload: input,
   });
   databaseError(error);
   return c.json(data);
 });
 app.post('/api/admin/invites', async (c) =>
-  c.json(await inviteUser(c.env, c.get('userId'), await body(c, inviteInput)), 201),
+  c.json(
+    await inviteUser(c.env, c.get('db'), c.get('userId'), await body(c, inviteInput), key(c)),
+    201,
+  ),
+);
+app.get('/api/admin/workspaces/:id', async (c) => {
+  const { data, error } = await c
+    .get('db')
+    .rpc('admin_workspace_detail', { p_workspace: uuid.parse(c.req.param('id')) });
+  databaseError(error);
+  return c.json(data);
+});
+app.put('/api/admin/workspaces/:id/members', async (c) => {
+  const { data, error } = await c.get('db').rpc('admin_set_membership', {
+    p_workspace: uuid.parse(c.req.param('id')),
+    p_payload: await body(c, adminMemberInput),
+  });
+  databaseError(error);
+  return c.json(data);
+});
+app.post('/api/admin/workspaces/:id/members/:userId/activation', async (c) =>
+  c.json(
+    await activationLink(
+      c.env,
+      c.get('db'),
+      uuid.parse(c.req.param('id')),
+      uuid.parse(c.req.param('userId')),
+    ),
+  ),
 );
 app.all('/api/*', () => {
   throw new AppError(404, 'not_found', 'API không tồn tại.');
@@ -553,6 +573,10 @@ const openapi = {
       SignalBatch: z.toJSONSchema(signalBatch),
       DraftInput: z.toJSONSchema(draftInput),
       JobInput: z.toJSONSchema(jobInput),
+      WorkspaceInput: z.toJSONSchema(workspaceInput),
+      InviteInput: z.toJSONSchema(inviteInput),
+      AdminMemberInput: z.toJSONSchema(adminMemberInput),
+      AdminLimitsInput: z.toJSONSchema(adminLimitsInput),
     },
   },
   paths: buildOpenApiPaths(),
@@ -569,12 +593,26 @@ function buildOpenApiPaths() {
     ['/content/drafts', 'post', 'DraftInput'],
     ['/jobs', 'post', 'JobInput'],
     ['/jobs/{id}', 'get', null],
+    ['/admin/workspaces', 'get', null],
+    ['/admin/workspaces', 'post', 'WorkspaceInput'],
+    ['/admin/workspaces/{id}', 'get', null],
+    ['/admin/workspaces/{id}', 'patch', 'AdminLimitsInput'],
+    ['/admin/workspaces/{id}/members', 'put', 'AdminMemberInput'],
+    ['/admin/workspaces/{id}/members/{userId}/activation', 'post', null],
+    ['/admin/invites', 'post', 'InviteInput'],
   ];
   for (const [path, method, schema] of routes) {
     const parameters: unknown[] = [];
     if (path.includes('{id}'))
       parameters.push({
         name: 'id',
+        in: 'path',
+        required: true,
+        schema: { type: 'string', format: 'uuid' },
+      });
+    if (path.includes('{userId}'))
+      parameters.push({
+        name: 'userId',
         in: 'path',
         required: true,
         schema: { type: 'string', format: 'uuid' },
@@ -587,6 +625,7 @@ function buildOpenApiPaths() {
         schema: { type: 'string', minLength: 8, maxLength: 200 },
       });
     result[path] ??= {};
+    if (path.startsWith('/admin/')) result[path].servers = [{ url: '/api' }];
     result[path][method] = {
       parameters,
       ...(schema

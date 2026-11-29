@@ -184,11 +184,45 @@ export const workspaceInput = z
     name: z.string().trim().min(1).max(200),
     pack_key: packKey,
     timezone: z.string().default('Asia/Ho_Chi_Minh'),
+    self_member: z.boolean().default(false),
   })
   .strict();
 export const inviteInput = z
-  .object({ email: z.email(), workspace_id: uuid, role: roleSchema })
+  .object({
+    email: z.email(),
+    workspace_id: uuid,
+    role: roleSchema,
+    delivery: z.enum(['manual', 'email']).default('manual'),
+  })
   .strict();
+export const adminMemberInput = z.union([
+  z
+    .object({
+      email: z.email(),
+      role: roleSchema,
+      status: z.enum(['active', 'suspended']).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      user_id: uuid,
+      role: roleSchema.optional(),
+      status: z.enum(['active', 'suspended']).optional(),
+    })
+    .strict()
+    .refine(
+      (v) => v.role !== undefined || v.status !== undefined,
+      'Cần thay đổi vai trò hoặc trạng thái.',
+    ),
+]);
+export const adminLimitsInput = z
+  .object({
+    status: z.enum(['active', 'suspended']).optional(),
+    monthly_budget_units: z.number().int().min(0).max(1000000000).optional(),
+    max_concurrent_jobs: z.number().int().min(1).max(20).optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Cần ít nhất một thay đổi.');
 export const jobStates = [
   'queued',
   'running',

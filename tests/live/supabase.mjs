@@ -388,10 +388,107 @@ try {
         name: 'MFA fixture ' + runId,
         pack_key: 'education',
         timezone: 'Asia/Ho_Chi_Minh',
+        self_member: true,
       }),
     });
     assert.equal(created.status, 201);
-    fixtures.push((await created.json()).id);
+    const provisioned = await created.json();
+    fixtures.push(provisioned.id);
+    const headers = {
+      Authorization: 'Bearer ' + verified.access_token,
+      'Content-Type': 'application/json',
+    };
+    await test('admin membership, manual activation, replay, quota and suspension on live API', async () => {
+      const detailPath = origin + '/api/admin/workspaces/' + provisioned.id;
+      const detailResponse = await fetch(detailPath, { headers });
+      assert.equal(detailResponse.status, 200);
+      const detail = await detailResponse.json();
+      assert.ok(detail.members.some((m) => m.user_id === users[1].id && m.role === 'owner'));
+      const inviteHeaders = { ...headers, 'Idempotency-Key': 'manual-' + runId };
+      const body = JSON.stringify({
+        workspace_id: provisioned.id,
+        email: users[2].email,
+        role: 'operator',
+        delivery: 'manual',
+      });
+      const invited = await fetch(origin + '/api/admin/invites', {
+        method: 'POST',
+        headers: inviteHeaders,
+        body,
+      });
+      assert.equal(invited.status, 201);
+      const invitation = await invited.json();
+      const activation = new URL(invitation.activation_url);
+      assert.equal(activation.search, '');
+      const hash = new URLSearchParams(activation.hash.slice(1));
+      assert.equal(hash.get('type'), 'recovery');
+      assert.ok(hash.get('token_hash'));
+      const replay = await fetch(origin + '/api/admin/invites', {
+        method: 'POST',
+        headers: inviteHeaders,
+        body,
+      });
+      assert.equal(replay.status, 201);
+      assert.equal((await replay.json()).activation_url, null);
+      const activated = ok(
+        await call('/auth/v1/verify', {
+          token: anon,
+          method: 'POST',
+          body: {
+            token_hash: hash.get('token_hash'),
+            type: hash.get('type'),
+          },
+        }),
+      );
+      assert.equal(activated.user.id, users[2].id);
+      const repeatedActivation = await call('/auth/v1/verify', {
+        token: anon,
+        method: 'POST',
+        body: {
+          token_hash: hash.get('token_hash'),
+          type: hash.get('type'),
+        },
+      });
+      assert.ok(repeatedActivation.status >= 400);
+      const quota = await fetch(detailPath, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ monthly_budget_units: 100, max_concurrent_jobs: 2 }),
+      });
+      assert.equal(quota.status, 200);
+      const roleChange = await fetch(detailPath + '/members', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ user_id: users[2].id, role: 'viewer' }),
+      });
+      assert.equal(roleChange.status, 200);
+      const beforeSuspend = await fetch(origin + '/api/v1/me', {
+        headers: {
+          Authorization: 'Bearer ' + activated.access_token,
+          'X-Workspace-Id': provisioned.id,
+        },
+      });
+      assert.equal(beforeSuspend.status, 200);
+      assert.equal((await beforeSuspend.json()).role, 'viewer');
+      const suspended = await fetch(detailPath + '/members', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ user_id: users[2].id, status: 'suspended' }),
+      });
+      assert.equal(suspended.status, 200);
+      const afterSuspend = await fetch(origin + '/api/v1/me', {
+        headers: {
+          Authorization: 'Bearer ' + activated.access_token,
+          'X-Workspace-Id': provisioned.id,
+        },
+      });
+      assert.equal(afterSuspend.status, 403);
+      const final = await (await fetch(detailPath, { headers })).json();
+      assert.equal(final.workspace.monthly_budget_units, 100);
+      assert.ok(final.audit.some((e) => e.action === 'admin.invitation.complete'));
+      assert.ok(final.audit.some((e) => e.action === 'admin.membership.update'));
+      assert.ok(!JSON.stringify(final).includes('token_hash'));
+    });
   });
   console.log(
     `LIVE STAGING: ${passed} checks passed. Synthetic fixtures run ${runId}; no email sent.`,

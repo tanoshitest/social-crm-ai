@@ -15,18 +15,34 @@ async function identity(user: string, aal = 'aal1') {
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(
-    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);grant usage on schema auth to authenticated,service_role;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;create function auth.role() returns text language sql stable as $$select auth.jwt()->>'role'$$;`,
+    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text);grant usage on schema auth to authenticated,service_role;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;create function auth.role() returns text language sql stable as $$select auth.jwt()->>'role'$$;`,
   );
   for (const file of (await readdir('supabase/migrations')).sort())
     await db.exec(await readFile('supabase/migrations/' + file, 'utf8'));
   await db.exec(
-    `insert into auth.users values('${a}'),('${b}'),('${admin}');insert into public.workspaces(id,name,pack_key) values('${wa}','A','sales'),('${wb}','B','recruitment');insert into public.memberships(workspace_id,user_id,role) values('${wa}','${a}','operator'),('${wb}','${b}','owner');insert into public.platform_admins values('${admin}',now());insert into public.contacts(workspace_id,name) values('${wa}','Contact A'),('${wb}','Contact B');`,
+    `insert into auth.users(id,email) values('${a}','a@example.test'),('${b}','b@example.test'),('${admin}','admin@example.test');insert into public.workspaces(id,name,pack_key) values('${wa}','A','sales'),('${wb}','B','recruitment');insert into public.memberships(workspace_id,user_id,role) values('${wa}','${a}','operator'),('${wb}','${b}','owner');insert into public.platform_admins values('${admin}',now());insert into public.contacts(workspace_id,name) values('${wa}','Contact A'),('${wb}','Contact B');`,
   );
 }, 60000);
 afterAll(async () => {
   await db.close();
 });
 describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => {
+  it('new provisioning RPCs require platform role and current AAL2', async () => {
+    await identity(a, 'aal2');
+    for (const sql of [
+      "select admin_create_workspace('{}')",
+      "select admin_workspace_detail('" + wa + "')",
+      "select admin_set_membership('" + wa + "','{}')",
+      "select admin_workspace_limits('" + wa + "','{}')",
+      "select admin_invitation_begin('" + wa + "','{}','test-key-1')",
+    ]) {
+      await expect(db.exec(sql)).rejects.toThrow('permission_denied');
+    }
+    await identity(admin, 'aal1');
+    await expect(db.exec("select admin_workspace_detail('" + wa + "')")).rejects.toThrow(
+      'permission_denied',
+    );
+  });
   it('isolates direct Data API-equivalent reads', async () => {
     await identity(a);
     const result = await db.query('select name from public.contacts');
@@ -231,5 +247,121 @@ describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => 
       'budget_exceeded',
     );
     expect((await db.query('select * from public.budget_reservations')).rows).toHaveLength(1);
+  });
+  it('workspace creator becomes owner only with explicit self membership', async () => {
+    await identity(admin, 'aal2');
+    const without = (
+      await db.query<{ result: { id: string } }>('select admin_create_workspace($1) as result', [
+        JSON.stringify({
+          name: 'External customer',
+          pack_key: 'sales',
+          timezone: 'Asia/Ho_Chi_Minh',
+          self_member: false,
+        }),
+      ])
+    ).rows[0].result;
+    const own = (
+      await db.query<{ result: { id: string } }>('select admin_create_workspace($1) as result', [
+        JSON.stringify({
+          name: 'My workspace',
+          pack_key: 'education',
+          timezone: 'Asia/Ho_Chi_Minh',
+          self_member: true,
+        }),
+      ])
+    ).rows[0].result;
+    expect(
+      (await db.query('select * from public.memberships where workspace_id=$1', [without.id])).rows,
+    ).toHaveLength(0);
+    const members = await db.query<{ role: string; user_id: string }>(
+      'select role,user_id from public.memberships where workspace_id=$1',
+      [own.id],
+    );
+    expect(members.rows).toEqual([{ role: 'owner', user_id: admin }]);
+    expect(
+      (await db.query('select * from public.stages where workspace_id=$1', [own.id])).rows,
+    ).toHaveLength(6);
+  });
+  it('member assignment, quota and suspension changes are atomic and audited', async () => {
+    await identity(admin, 'aal2');
+    const ws = (
+      await db.query<{ result: { id: string } }>('select admin_create_workspace($1) as result', [
+        JSON.stringify({ name: 'Provisioned', pack_key: 'sales', timezone: 'Asia/Ho_Chi_Minh' }),
+      ])
+    ).rows[0].result;
+    await db.query('select admin_set_membership($1,$2)', [
+      ws.id,
+      JSON.stringify({ email: 'A@EXAMPLE.TEST', role: 'viewer' }),
+    ]);
+    await db.query('select admin_workspace_limits($1,$2)', [
+      ws.id,
+      JSON.stringify({ monthly_budget_units: 500, max_concurrent_jobs: 2 }),
+    ]);
+    let detail = (
+      await db.query<{
+        result: {
+          workspace: { monthly_budget_units: number };
+          members: { user_id: string; role: string; status: string }[];
+          audit: { action: string }[];
+        };
+      }>('select admin_workspace_detail($1) as result', [ws.id])
+    ).rows[0].result;
+    expect(detail.workspace.monthly_budget_units).toBe(500);
+    expect(detail.members[0].role).toBe('viewer');
+    expect(detail.audit.some((e) => e.action === 'admin.membership.update')).toBe(true);
+    await db.query('select admin_set_membership($1,$2)', [
+      ws.id,
+      JSON.stringify({ user_id: a, status: 'suspended' }),
+    ]);
+    detail = (
+      await db.query<{ result: typeof detail }>('select admin_workspace_detail($1) as result', [
+        ws.id,
+      ])
+    ).rows[0].result;
+    expect(detail.members[0].status).toBe('suspended');
+    await identity(a);
+    expect(
+      (await db.query('select * from public.workspaces where id=$1', [ws.id])).rows,
+    ).toHaveLength(0);
+  });
+  it('invitation replay and identity mismatch cannot grant access twice or to another account', async () => {
+    await identity(admin, 'aal2');
+    const ws = (
+      await db.query<{ result: { id: string } }>('select admin_create_workspace($1) as result', [
+        JSON.stringify({ name: 'Invite fixture', pack_key: 'sales', timezone: 'Asia/Ho_Chi_Minh' }),
+      ])
+    ).rows[0].result;
+    const payload = { email: 'b@example.test', role: 'operator', delivery: 'manual' };
+    const begin = async (p = payload, key = 'invitation-key-1') =>
+      (
+        await db.query<{
+          result: { id: string; created: boolean; target_user_id: string; status: string };
+        }>('select admin_invitation_begin($1,$2,$3) as result', [ws.id, JSON.stringify(p), key])
+      ).rows[0].result;
+    const invite = await begin();
+    expect(invite.created).toBe(true);
+    expect(invite.target_user_id).toBe(b);
+    expect((await begin()).created).toBe(false);
+    await expect(begin({ ...payload, role: 'owner' })).rejects.toThrow('idempotency_conflict');
+    await expect(begin(payload, 'invitation-key-2')).rejects.toThrow('invitation_pending');
+    await expect(
+      db.query("select admin_invitation_finish($1,$2,'ready')", [invite.id, a]),
+    ).rejects.toThrow('permission_denied');
+    await db.query("select admin_invitation_finish($1,$2,'ready')", [invite.id, b]);
+    expect((await begin()).status).toBe('ready');
+    await db.query("select admin_invitation_finish($1,$2,'ready')", [invite.id, b]);
+    const detail = (
+      await db.query<{
+        result: {
+          members: { role: string }[];
+          invitations: unknown[];
+          audit: { action: string }[];
+        };
+      }>('select admin_workspace_detail($1) as result', [ws.id])
+    ).rows[0].result;
+    expect(detail.members).toHaveLength(1);
+    expect(detail.members[0].role).toBe('operator');
+    expect(detail.invitations).toHaveLength(1);
+    expect(detail.audit.filter((e) => e.action === 'admin.invitation.complete')).toHaveLength(1);
   });
 });
