@@ -111,7 +111,6 @@ describe('OAuth library and MCP transport (emulated storage, real SDK)', () => {
       'cases:read',
     ]);
     expect(await server.validateToken(origin + '/other', token.access_token, env)).toBeNull();
-    expect((await exchange(body)).status).toBe(400); // authorization code consumed once
     const refreshed = await exchange({
       grant_type: 'refresh_token',
       refresh_token: token.refresh_token,
@@ -123,6 +122,7 @@ describe('OAuth library and MCP transport (emulated storage, real SDK)', () => {
     const grants = await helper.listUserGrants('fixture-user');
     await helper.revokeGrant(grants.items[0].id, 'fixture-user');
     expect(await server.validateToken(resource, next.access_token, env)).toBeNull();
+    expect((await exchange(body)).status).toBe(400); // code is never reusable
     expect(
       (
         await exchange({

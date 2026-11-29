@@ -5,20 +5,20 @@ create table private.oauth_requests (
  created_at timestamptz not null default now()
 );
 create index oauth_requests_rate on private.oauth_requests(ip_digest,created_at);
-create table public.oauth_grants (
- id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces(id),
- user_id uuid not null references auth.users(id),client_id text not null,client_name text not null,
- resource text not null,scopes text[] not null,bot_account_id uuid not null,key_id uuid not null,
- status text not null default 'pending' check(status in ('pending','active','revoked')),
- expires_at timestamptz not null default now()+interval '7 days',revoked_at timestamptz,last_used_at timestamptz,
- created_at timestamptz not null default now(),updated_at timestamptz not null default now(),
- foreign key(workspace_id,bot_account_id) references public.bot_accounts(workspace_id,id),
- foreign key(workspace_id,key_id) references public.api_keys(workspace_id,id)
-);
+-- Extend the foundation table from migration 006; preserve any legacy metadata.
+alter table public.oauth_grants
+ add column client_name text not null default '',
+ add column bot_account_id uuid,
+ add column key_id uuid,
+ add column status text not null default 'pending' check(status in ('pending','active','revoked')),
+ add foreign key(workspace_id,bot_account_id) references public.bot_accounts(workspace_id,id),
+ add foreign key(workspace_id,key_id) references public.api_keys(workspace_id,id);
+alter table public.oauth_grants alter column expires_at set default now()+interval '7 days';
 alter table public.oauth_grants enable row level security;
 revoke all on public.oauth_grants from public,anon,authenticated;
 grant select on public.oauth_grants to authenticated;
 grant all on public.oauth_grants to service_role;
+drop policy tenant_read on public.oauth_grants;
 create policy oauth_grants_owner on public.oauth_grants for select to authenticated
  using(user_id=auth.uid() and private.member_role(workspace_id) is not null);
 
