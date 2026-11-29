@@ -16,7 +16,9 @@ export function setupAuth(config: AppConfig) {
     const isEmailCallback =
       callback.pathname.startsWith('/auth/') &&
       (callbackType === 'invite' || callbackType === 'recovery');
-    const tokenHash = isEmailCallback ? callback.searchParams.get('token_hash') : null;
+    const tokenHash = isEmailCallback
+      ? (callback.searchParams.get('token_hash') ?? fragment.get('token_hash'))
+      : null;
     const accessToken = isEmailCallback ? fragment.get('access_token') : null;
     const refreshToken = isEmailCallback ? fragment.get('refresh_token') : null;
     const explicitCallback = !!tokenHash || !!(accessToken && refreshToken);

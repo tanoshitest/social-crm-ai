@@ -104,7 +104,7 @@ test('invitation callback verifies token hash, clears URL and opens password act
   await page.route('https://fixture.supabase.co/auth/v1/user', (route) =>
     route.fulfill({ json: user }),
   );
-  await page.goto('/auth/callback?token_hash=fixture-one-time-hash&type=invite');
+  await page.goto('/auth/callback#token_hash=fixture-one-time-hash&type=invite');
   await expect(page.getByRole('heading', { name: 'Đặt mật khẩu của bạn' })).toBeVisible();
   expect(verified).toBe(true);
   await expect(page).toHaveURL(/\/auth\/callback$/);
