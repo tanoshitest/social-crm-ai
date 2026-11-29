@@ -4,11 +4,14 @@ CRM đa workspace cho bán hàng, tuyển sinh và tuyển dụng; kèm quy trì
 
 **Cài cho khách:** [INSTALLATION.md](docs/INSTALLATION.md). **Sử dụng:** [CUSTOMER_GUIDE.md](docs/CUSTOMER_GUIDE.md). **Nghiệm thu:** [ACCEPTANCE.md](docs/ACCEPTANCE.md).
 
+**Nối API key / webhook / MCP:** [API_INTEGRATION.md](docs/API_INTEGRATION.md).
+
 ## Phân hệ
 
 - CRM: pipeline/list/kanban, danh bạ, notes, follow-up, ba industry packs, import/dedupe, version conflict.
 - Quản trị: workspace, thành viên, role, quota, audit, super admin MFA.
 - Tích hợp: OpenAI BYOK, vault, CRM key cho Muse/BOT; Page, Sheets, video và signed webhook.
+- BOT: MCP per-request, OAuth/PKCE consent theo workspace/scopes, Connected Bots và revoke; client bên ngoài cần nghiệm thu riêng.
 - Marketing: nghiên cứu có trích dẫn, duyệt chủ đề, viết draft/version, kiểm tra claim và độ giống trong workspace, duyệt cuối theo checksum/target/expiry.
 - Media: ảnh sản phẩm thật trong R2 private, OpenAI image editing, Replicate video có reference; người kiểm tra trước khi đăng.
 - Nguồn: Muse/CSV/webhook và Page feed được cấp quyền, lọc từ khóa/cursor; xuất vùng cố định sang Sheets để retry không trùng dòng.

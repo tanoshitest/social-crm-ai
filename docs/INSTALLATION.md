@@ -6,7 +6,7 @@ Tài liệu dành cho **một bản cài đặt mới trong tài khoản của k
 
 - Node.js 24; pnpm **9.15.9** (theo `packageManager` trong package.json).
 - Repository GitHub riêng, có quyền cấu hình Actions và Environments.
-- Một Cloudflare account có Workers, Queues, R2 và Workflows; bật dịch vụ/billing cần thiết trên account của khách.
+- Một Cloudflare account có Workers, Queues, R2, KV và Workflows; bật dịch vụ/billing cần thiết trên account của khách.
 - Hai Supabase projects khác nhau: staging và production; lưu mật khẩu database trong secret manager.
 - Tài khoản OpenAI API có model structured output và image editing nếu dùng ảnh. API key không phải tài khoản ChatGPT.
 - Video dùng Replicate và model có hỗ trợ ảnh tham chiếu; có token/billing riêng. Sora Videos API đã ngừng hoạt động, code không gọi endpoint này.
@@ -63,7 +63,7 @@ Tạo Environments **staging** và **production** tại Settings → Environment
 | Secret | Giá trị |
 |---|---|
 | `CLOUDFLARE_ACCOUNT_ID` | Trùng `_installation.cloudflare_account_id` |
-| `CLOUDFLARE_API_TOKEN` | Token giới hạn account, đủ quyền Workers/Queues/R2/Workflows và deployment; không dùng phiên OAuth trên máy cá nhân |
+| `CLOUDFLARE_API_TOKEN` | Token giới hạn account, đủ quyền Workers Scripts Edit, Workers KV Storage Edit, Queues Edit, Workers R2 Storage Edit, Workflows Edit và Account Settings Read; thêm quyền theo routes/domain nếu dùng; không dùng phiên OAuth trên máy cá nhân |
 | `DATABASE_URL` | PostgreSQL connection URI của đúng project, có mật khẩu URI-encoded; dùng direct hoặc session pooler cho migration |
 | `SUPABASE_URL` | `https://<project_ref>.supabase.co` |
 | `SUPABASE_ANON_KEY` | API anon key của project |
@@ -94,7 +94,7 @@ Local Supabase có thể khởi động bằng Supabase CLI/Docker theo cấu h�
 
 1. Push branch `develop` để chạy CI: lint, typecheck, SQL/RLS tests, adapter tests, audit, build và Playwright.
 2. Sau CI thành công, Deploy workflow checkout đúng SHA, preflight và migrate schema.
-3. Pipeline provision queue/DLQ, bucket R2 private và Workflows; deploy consumer trước producer; lưu secret qua stdin.
+3. Pipeline provision queue/DLQ, bucket R2 private, namespace OAuth KV riêng từng môi trường và Workflows; deploy consumer trước producer; lưu secret qua stdin.
 4. Smoke kiểm tra SHA, API/SPA, auth, private cache và headers. Queue gate tạo fixture tổng hợp, kiểm tra nhập/replay/key revoke và job chạy thật; không gửi email hoặc gọi model có tính phí.
 5. Chỉ khi staging deployment và các gate thành công, promote **cùng SHA** lên `main` (fast-forward từ develop). Production kiểm tra SHA đã có trên staging trước khi bật runtime.
 
@@ -125,6 +125,8 @@ Script thêm quyền platform admin và không gửi thư. Người quản trị
 ## 9. Cấu hình người dùng sau khi cài
 
 Theo [CUSTOMER_GUIDE.md](CUSTOMER_GUIDE.md): tạo brand facts, thêm/test OpenAI, tạo API key Muse, nhập nguồn; sau đó cấu hình Page, Sheets và video. Test connection chỉ kiểm tra credential ở phạm vi mô tả; quyền đăng/Insights phải thử riêng trên Page thử nghiệm.
+
+Hướng dẫn API key, chữ ký webhook, MCP/OAuth và các endpoint: [API_INTEGRATION.md](API_INTEGRATION.md). Đặt origin chính xác và dùng domain đó cho OAuth; Workers alias khác origin cấu hình bị từ chối. Tạo consent trong trang app, không đưa user_id hay key AI vào redirect.
 
 ## 10. Kiểm thử và bàn giao
 
