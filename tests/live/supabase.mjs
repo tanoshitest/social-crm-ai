@@ -795,7 +795,7 @@ try {
       assert.ok(final.audit.some((e) => e.action === 'admin.membership.update'));
       assert.ok(!JSON.stringify(final).includes('token_hash'));
       await verifyCrm(verified.access_token, users[1], users[2], activated.access_token);
-      if (origin === 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
+      if (origin === resources.staging.origin)
         await test('live browser provisions workspace and persists CRM edits, notes and follow-up after reload', () =>
           verifyBrowserCrm(origin, verified, runId, fixtures, activated));
     });

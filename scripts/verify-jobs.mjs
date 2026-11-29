@@ -168,24 +168,16 @@ try {
   assert.equal((await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length, 1);
   assert.equal((await db('/rest/v1/job_steps?job_id=eq.' + job.job_id))[0].status, 'succeeded');
   // Exercise the new consumer path without AI, posting or customer records.
-  await db('/rest/v1/crm_cases', 'POST', {
-    workspace_id: workspace,
-    pipeline_id: pipeline,
-    stage_id: stage,
-    case_type: 'sales',
-    title: 'Synthetic stale follow-up',
-    updated_at: new Date(Date.now() - 14 * 86400000).toISOString(),
-  });
   const command = (body, key = randomUUID()) => app('/marketing/commands', 'POST', body, key);
   const schedule = await command({
     action: 'schedule.create',
     input: {
       name: 'Queue gate paused schedule',
-      template: 'stale_followup',
+      template: 'source_to_case',
       timezone: 'Asia/Ho_Chi_Minh',
       interval_minutes: 1440,
       enabled: false,
-      config: { stale_days: 7, max_items: 5 },
+      config: { pipeline_id: pipeline, stage_id: stage, keyword: 'Synthetic', max_items: 5 },
     },
   });
   const manualKey = randomUUID(),
@@ -203,9 +195,9 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
   assert.equal(marketingJob.status, 'succeeded', 'Actual marketing consumer and paused run-now');
-  assert.equal((await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length, 2);
+  assert.equal((await db('/rest/v1/crm_cases?workspace_id=eq.' + workspace)).length, 2);
   assert.equal((await command(runBody, manualKey)).job_id, marketing.job_id);
-  assert.equal((await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length, 2);
+  assert.equal((await db('/rest/v1/crm_cases?workspace_id=eq.' + workspace)).length, 2);
   const image = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=',
     'base64',
@@ -253,9 +245,9 @@ try {
   assert.equal(cronJob?.status, 'succeeded', 'Real offline Cron schedule execution');
   await command({ action: 'schedule.pause', id: schedule.id });
   assert.equal(
-    (await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length,
+    (await db('/rest/v1/crm_cases?workspace_id=eq.' + workspace)).length,
     2,
-    'Follow-up skips an already open activity',
+    'Cron does not convert the same source twice',
   );
   await verifyMcp({ origin, session, workspace, db });
   await app('/bot-keys/' + issued.id + '/revoke', 'POST', {});

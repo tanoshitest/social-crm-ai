@@ -1,16 +1,24 @@
 import { chromium, expect } from '@playwright/test';
+import resources from '../../deploy/resources.json' with { type: 'json' };
 
 export async function verifyBrowserCrm(origin, session, runId, fixtures, viewerSession) {
-  if (origin !== 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
+  if (
+    origin !== resources.staging.origin ||
+    resources.staging.supabase_ref === resources.production.supabase_ref
+  )
     throw new Error('Live browser fixtures are restricted to staging');
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     // Supabase issued this session after real password login and fixture MFA verification.
     // It stays in this disposable browser context and is never printed or written to disk.
-    await context.addInitScript((value) => {
-      localStorage.setItem('sb-aovpjmlrmdsrxjxexexu-auth-token', JSON.stringify(value));
-    }, session);
+    const storageKey = 'sb-' + resources.staging.supabase_ref + '-auth-token';
+    await context.addInitScript(
+      ({ value, key }) => {
+        localStorage.setItem(key, JSON.stringify(value));
+      },
+      { value: session, key: storageKey },
+    );
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     await page.goto(origin + '/admin');
@@ -91,15 +99,14 @@ export async function verifyBrowserCrm(origin, session, runId, fixtures, viewerS
     if (!membership.ok) throw new Error('Browser viewer provisioning failed');
     // Real Auth-issued second session, same workspace. Verify the SPA clears actor-specific caches.
     await page.evaluate(
-      ({ viewerSession, workspaceId }) => {
-        const key = 'sb-aovpjmlrmdsrxjxexexu-auth-token';
+      ({ viewerSession, workspaceId, key }) => {
         localStorage.setItem(key, JSON.stringify(viewerSession));
         localStorage.setItem('crm.workspace.' + viewerSession.user.id, workspaceId);
         const channel = new BroadcastChannel(key);
         channel.postMessage({ event: 'SIGNED_IN', session: viewerSession });
         channel.close();
       },
-      { viewerSession, workspaceId: workspace.id },
+      { viewerSession, workspaceId: workspace.id, key: storageKey },
     );
     await expect(page.getByRole('button', { name: 'Tạo hồ sơ', exact: true })).toBeDisabled();
     await expect(

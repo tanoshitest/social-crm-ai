@@ -173,4 +173,8 @@ await run(
 await run(['--filter', '@crm/web', 'exec', 'wrangler', 'deploy', '--config', configPath]);
 console.log('App deployed from reviewed build at ' + process.env.RELEASE_SHA);
 await run(['smoke']);
+if (target === 'staging') {
+  await run(['exec', 'playwright', 'install', '--with-deps', 'chromium']);
+  await run(['exec', 'node', 'tests/live/supabase.mjs']);
+}
 await run(['exec', 'node', 'scripts/verify-jobs.mjs']);
