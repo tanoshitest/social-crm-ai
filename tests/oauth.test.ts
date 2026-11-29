@@ -111,6 +111,13 @@ describe('OAuth library and MCP transport (emulated storage, real SDK)', () => {
       'cases:read',
     ]);
     expect(await server.validateToken(origin + '/other', token.access_token, env)).toBeNull();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(Date.now() + 2 * 3600000));
+      expect(await server.validateToken(resource, token.access_token, env)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     const refreshed = await exchange({
       grant_type: 'refresh_token',
       refresh_token: token.refresh_token,

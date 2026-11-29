@@ -15,9 +15,9 @@
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
 | Commit đã kiểm chứng gần nhất | 61199b0f3ab1ed8bd3458e90ca6a51d637a31f31 — CI 46263700621, staging Deploy 46263863142 và actual queue gate PASS; CRM live 19 PASS |
-| Phase hiện tại | P01/P03 VERIFIED; đang triển khai P04/P05 cho Muse REST → CRM → OpenAI; live AI/client còn gate |
+| Phase hiện tại | P01/P03 VERIFIED; P04–P09 đang triển khai/kiểm chứng marketing, MCP và bộ cài khách; chưa đóng live vendor/pilot gates |
 | Task tiếp theo | Owner nhập/test OpenAI key, tạo Muse REST connector và gửi nguồn thật để đóng live AI/client gates; SMTP/pilot/restore còn mở |
-| Task đang thực hiện | Phát hành Muse REST onboarding + durable source analysis lên production bằng cùng code đã kiểm chứng staging; tiếp tục giữ live AI/client UNVERIFIED |
+| Task đang thực hiện | Push toàn bộ code/docs, kiểm chứng staging với CRM/R2/Cron/MCP rồi promote cùng SHA qua GitHub Actions; đóng gói source cho khách |
 | Task đã kiểm chứng gần nhất | P03-T01–T06 và G01–G03; P02-T05/T06, tenant/role/admin MFA và audit PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
@@ -607,7 +607,7 @@ Source dedupe dùng namespace ổn định của provider/account/Page, không d
 
 ## P00. Chốt đặc tả và kiểm chứng đường đi thật
 
-**Trạng thái:** IN_PROGRESS  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** Không có; cần kiểm kê repo và tài khoản thực tế.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -653,7 +653,7 @@ Source dedupe dùng namespace ổn định của provider/account/Page, không d
 
 #### P00-T05 — Chốt schema core, tenant invariant, API v1, job contract và màn hình PC
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Chốt schema core, tenant invariant, API v1, job contract và màn hình PC; pin phiên bản Meta API sau khi kiểm thử.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -787,7 +787,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P02. Tài khoản đa doanh nghiệp và super admin
 
-**Trạng thái:** IN_PROGRESS  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P01.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -806,7 +806,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P02-T02 — Bootstrap super admin bằng công cụ quản trị server
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Bootstrap super admin bằng công cụ quản trị server; cấu hình MFA, SMTP và auth redirect allowlist.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -967,7 +967,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P04. BYOK và cổng gọi model AI
 
-**Trạng thái:** IN_PROGRESS  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P02; sử dụng contracts của P03 khi liên quan.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -977,7 +977,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P04-T01 — Tạo provider_connections, usage_events, budget_reservations tối thiểu, private credential storage và key rotation version
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo provider_connections, usage_events, budget_reservations tối thiểu, private credential storage và key rotation version; thêm RPC reserve/settle/release ngân sách atomic trước connection test hoặc playground; không expose ciphertext cần giải mã cho client.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -986,7 +986,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P04-T02 — Implement vault service, ownership/visibility, bot_accounts nền và connection_grants cho user/BOT
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Implement vault service, ownership/visibility, bot_accounts nền và connection_grants cho user/BOT; quyền dùng không trả raw secret.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1059,7 +1059,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P05. API key cho BOT và nền tảng job
 
-**Trạng thái:** IN_PROGRESS  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P03 + P04.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1069,7 +1069,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P05-T01 — Hoàn thiện bot_accounts nền từ P04 và tạo app API keys có digest, scopes, expiry, revoke
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Hoàn thiện bot_accounts nền từ P04 và tạo app API keys có digest, scopes, expiry, revoke; cấp quyền tạo key theo role.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1078,7 +1078,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P05-T02 — Tạo brand_profiles/content_items/content_versions tối thiểu cùng jobs, job_steps, idempotency_records, outbox và leases
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo brand_profiles/content_items/content_versions tối thiểu cùng jobs, job_steps, idempotency_records, outbox và leases; mở rộng budget_reservations nền P04 gắn với job, dùng RPC transaction tạo idempotency + reservation + job + outbox.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1087,7 +1087,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P05-T03 — Xây /api/v1/me, capabilities, signals/batch, cases, content/drafts và jobs trên schema đã có
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Xây /api/v1/me, capabilities, signals/batch, cases, content/drafts và jobs trên schema đã có; POST jobs dùng RPC atomic của T02 và contracts chung.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1105,7 +1105,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P05-T05 — Hoàn thiện idempotency trên các mutation ngoài RPC job T02 và optimistic concurrency
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Hoàn thiện idempotency trên các mutation ngoài RPC job T02 và optimistic concurrency; trusted-machine-repository luôn nhận workspace từ key.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1114,7 +1114,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P05-T06 — Làm Developer Console, OpenAPI, sample curl, danh sách key và Run Log
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Làm Developer Console, OpenAPI, sample curl, danh sách key và Run Log.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1156,7 +1156,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P06. Thu thập chuẩn hóa và đối soát dữ liệu
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P05; mỗi connector có quyền nguồn riêng.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1220,7 +1220,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P06-T07 — Làm hộp dữ liệu nguồn để người dùng xem nguyên nhân liên quan, mở bài gốc và chuyển thành case
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Làm hộp dữ liệu nguồn để người dùng xem nguyên nhân liên quan, mở bài gốc và chuyển thành case.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1255,7 +1255,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P07. Phân tích trend và tạo content có nguồn
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P04 + P05 + P06-T01–T02; nguồn thật hoặc fixture được ghi rõ.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1351,7 +1351,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P08. Automation theo mẫu lịch và phê duyệt
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P05 + P07; publish phụ thuộc connector có quyền.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1452,7 +1452,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P09. MCP và kết nối các BOT bên ngoài
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS
 **Dependency:** P05 permission/API ổn định; auth client cần quyền thực tế.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1975,3 +1975,13 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - f5749fd: CI 46263131290 PASS (66 Vitest, 57 E2E). Staging Deploy 46263289237 tạo queue/DLQ và deploy app/consumer thành công, smoke PASS nhưng runtime probe FAILED: Supabase bật safeupdate, singleton UPDATE không có WHERE trả 21000. Runtime vẫn false; không promote. Migration 013 đã áp dụng, sửa bằng migration 014 append-only thêm WHERE id=true; generated types lấy từ schema staging mới. Không cần đổi token CI.
 - 61199b0: CI 46263700621 PASS (66 Vitest + 57 E2E). Staging Deploy 46263863142 PASS: migrations 013–014, app/consumer exact SHA, smoke, actual Queues consumption, BOT source ingestion/replay, một activity duy nhất, key revoke và fixture cleanup. Queue job 28c68ad1-32df-4a23-9b14-e247bb411c87 succeeded/attempt 1, fixture suspended. Health app+jobs cùng SHA/environment. CRM live run 8133fd80: 19 checks PASS qua Cloudflare/Supabase/browser thật, không email, fixtures cleanup.
 - Local bổ sung regression producer bị gián đoạn: lease outbox hết hạn được claim lại, stale sender không đánh sent thay lease mới, vẫn một job. Muse UI đã PASS targeted cả 1366/1440/1920 và kiểm tra ảnh; raw key chỉ hiển thị một lần. Bản evidence kế tiếp không đổi runtime; phát hành staging rồi production theo exact SHA gate. Live Muse client/OpenAI vẫn UNVERIFIED; không đóng toàn bộ P04/P05 hoặc V1 từ synthetic queue proof.
+
+
+### Checkpoint marketing/MCP — code và nghiệm thu độc lập
+
+- Đã bổ sung marketing planner/two human approvals, private media, Meta/Sheets/Replicate adapters, signed webhook, scheduler/Workflows, MCP/OAuth consent và Connected Bots; docs cài mới/API key và scripts cấu hình/đóng gói khách. Các phần không cần credential được triển khai độc lập; live gates của P04/P06/P08/P09 không bị bỏ qua.
+- CI 46274475028 (6495704): 93 Vitest/SQL/SDK tests + 69 desktop E2E PASS, lint/typecheck/audit/build PASS. Staging 46274236785 đã provision R2/KV/Workflows và apply 015–018; smoke PASS nhưng automation fixture sai thời gian nên release gate FAIL, không có release receipt. Đã sửa fixture; staging 46274731904 đang kiểm chứng.
+- Bổ sung 10 task VERIFIED: P00-T05, P02-T02, P04-T01, P04-T02, P05-T01, P05-T02, P05-T03, P05-T05, P05-T06, P06-T07. Bằng chứng: CRM/Auth/admin MFA và 19 live checks trước đó, actual Queue/API key/replay/revoke production 46264673031; vault/ownership/budget/idempotency/domain scope SQL tests trong CI 46274475028. Không dùng các bằng chứng này để đóng live AI/vendor hoặc toàn bộ phase.
+- Tiến độ checklist tại checkpoint: 29/70 task VERIFIED (41,4%); task có code nhưng thiếu acceptance vẫn chưa tick. Đây là phần trăm task được nghiệm thu, không phải ước lượng số dòng code.
+- Còn thiếu code/acceptance: adapter model discovery/Playground/rotation đầy đủ; Meta OAuth/Lead Ads; brand schema/variant comparison/eval người kiểm; workflow versioning/classify/run diagnostics; privacy/delete/retention/alerts; SMTP lifecycle/load/pilot/restore. Provider bổ sung chưa được chọn. Live AI/Muse/Meta/Sheets/video và host MCP tài khoản đích vẫn UNVERIFIED.
+- Tài liệu: docs/INSTALLATION.md, CUSTOMER_GUIDE.md, API_INTEGRATION.md, ACCEPTANCE.md, RUNBOOK.md, IMPLEMENTATION.md. Chưa công bố V1 đã go-live đầy đủ.

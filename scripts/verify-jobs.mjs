@@ -1,6 +1,6 @@
 // CI gate: no email, external provider call or customer data. Synthetic fixtures only.
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import resources from '../deploy/resources.json' with { type: 'json' };
 import { verifyMcp } from './verify-mcp.mjs';
 const env = process.env.DEPLOY_ENV,
@@ -250,6 +250,40 @@ try {
     'Cron does not convert the same source twice',
   );
   await verifyMcp({ origin, session, workspace, db });
+  const hookSecret = randomBytes(32).toString('base64url');
+  const hook = await app('/marketing/channels', 'POST', {
+    kind: 'webhook',
+    label: 'Synthetic signed hook',
+    secret: hookSecret,
+    config: {},
+  });
+  const raw = JSON.stringify({
+    event_id: randomUUID(),
+    items: [{ ...batch.items[0], external_namespace: 'signed-hook-gate', external_id: 'hook-one' }],
+  });
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', hookSecret)
+    .update(timestamp + '.' + raw)
+    .digest('hex');
+  const sendHook = (sig = signature) =>
+    fetch(origin + '/api/hooks/' + hook.id, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CRM-Timestamp': timestamp,
+        'X-CRM-Signature': sig,
+      },
+      body: raw,
+      signal: AbortSignal.timeout(20000),
+    });
+  assert.equal((await sendHook('0'.repeat(64))).status, 401, 'Signed webhook rejects forgery');
+  assert.equal((await sendHook()).status, 201, 'Signed webhook imports authorized fixture');
+  const duplicateHook = await sendHook();
+  assert.equal(duplicateHook.status, 201);
+  assert.equal((await duplicateHook.json()).duplicate, true);
+  assert.equal((await db('/rest/v1/source_items?workspace_id=eq.' + workspace)).length, 2);
+  await app('/marketing/channels/' + hook.id + '/disable', 'POST', {});
+  assert.ok((await sendHook()).status >= 400, 'Disabled webhook rejects further input');
   await app('/bot-keys/' + issued.id + '/revoke', 'POST', {});
   const denied = await fetch(origin + '/api/v1/me', {
     headers: { Authorization: 'Bearer ' + issued.api_key },
