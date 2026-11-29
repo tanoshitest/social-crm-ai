@@ -143,6 +143,41 @@ async function fixture(page: Page, role = 'owner') {
   });
   return { p, state, writes, versions };
 }
+test('OAuth consent shows client, workspace and scopes, requires explicit approval and supports denial', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.route('**/api/v1/oauth/requests/*', (route) =>
+    route.fulfill({
+      json: {
+        client_name: 'OAuth fixture client',
+        client_id: 'fixture-client',
+        redirect_uri: 'https://client.example.test/callback',
+        resource: 'https://crm.example.test/mcp',
+        scopes: ['cases:read', 'content:draft'],
+        expires_at: '2026-11-29T00:00:00Z',
+      },
+    }),
+  );
+  let consent: Record<string, unknown> | undefined;
+  await page.route('**/api/v1/oauth/consent', (route) => {
+    consent = route.request().postDataJSON();
+    return route.fulfill({ json: { denied: true } });
+  });
+  await page.goto('/oauth/consent?request=' + 'a'.repeat(64));
+  await expect(
+    page.getByRole('heading', { name: 'Cho phép OAuth fixture client truy cập CRM?' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('https://client.example.test/callback', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đồng ý cấp quyền' })).toBeDisabled();
+  await page.getByLabel('cases:read', { exact: true }).check();
+  await expect(page.getByRole('button', { name: 'Đồng ý cấp quyền' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Từ chối', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Đã từ chối');
+  expect(consent).toEqual({ nonce: 'a'.repeat(64), approve: false, scopes: ['cases:read'] });
+});
 test('marketing requires topic approval, quality review and final Page approval before scheduling', async ({
   page,
 }, info) => {

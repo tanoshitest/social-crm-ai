@@ -4,7 +4,7 @@
 
 Super admin cấp tài khoản và workspace. Chọn workspace trước khi nhập dữ liệu hoặc tạo key. Owner/Admin quản lý kết nối và phê duyệt; Operator làm CRM/nội dung; Viewer chỉ đọc. Dữ liệu và credential không dùng chung giữa các workspace.
 
-Trong Content Studio, tạo hồ sơ thương hiệu: đối tượng, giọng văn, mục tiêu, danh sách **approved facts** và nội dung tránh. Giá, học phí, lương, chính sách, ưu đãi và cam kết chỉ đưa vào approved facts sau khi người có trách nhiệm xác minh. AI không được xem là nguồn xác minh độc lập.
+Trong Content Studio, tạo hồ sơ thương hiệu: đối tượng, giọng văn, danh sách **approved facts** và nội dung tránh. Mục tiêu được chọn khi tạo kế hoạch marketing. Giá, học phí, lương, chính sách, ưu đãi và cam kết chỉ đưa vào approved facts sau khi người có trách nhiệm xác minh. AI không được xem là nguồn xác minh độc lập.
 
 ## OpenAI và Muse
 

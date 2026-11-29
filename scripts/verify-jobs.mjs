@@ -227,6 +227,36 @@ try {
   assert.equal(download.status, 200);
   assert.match(download.headers.get('cache-control'), /no-store/);
   assert.deepEqual(Buffer.from(await download.arrayBuffer()), image);
+  // A due schedule must be picked up by Cloudflare Cron with no browser or run-now call.
+  await db('/rest/v1/marketing_schedules?id=eq.' + schedule.id, 'PATCH', {
+    enabled: true,
+    next_run_at: new Date(Date.now() - 60000).toISOString(),
+  });
+  let cronJob;
+  for (let attempt = 0; attempt < 65; attempt++) {
+    const runs = await db(
+      '/rest/v1/jobs?workspace_id=eq.' +
+        workspace +
+        '&type=eq.marketing.automation&order=created_at.desc',
+    );
+    cronJob = runs.find(
+      (row) => row.id !== marketing.job_id && row.input.schedule_id === schedule.id,
+    );
+    if (cronJob?.status === 'succeeded') break;
+    if (cronJob)
+      assert.ok(
+        ['queued', 'running', 'retry_scheduled'].includes(cronJob.status),
+        'Cron job unexpected state',
+      );
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  assert.equal(cronJob?.status, 'succeeded', 'Real offline Cron schedule execution');
+  await command({ action: 'schedule.pause', id: schedule.id });
+  assert.equal(
+    (await db('/rest/v1/activities?workspace_id=eq.' + workspace)).length,
+    2,
+    'Follow-up skips an already open activity',
+  );
   await verifyMcp({ origin, session, workspace, db });
   await app('/bot-keys/' + issued.id + '/revoke', 'POST', {});
   const denied = await fetch(origin + '/api/v1/me', {

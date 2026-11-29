@@ -53,6 +53,7 @@ if (expected === 'production') {
     !process.env.RELEASE_SHA ||
     version.sha !== process.env.RELEASE_SHA ||
     !receipt.verified ||
+    receipt.environment !== 'staging' ||
     receipt.sha !== process.env.RELEASE_SHA
   )
     throw new Error(
