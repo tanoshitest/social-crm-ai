@@ -172,7 +172,7 @@ declare j public.jobs;c public.channel_connections;plan public.marketing_plans;s
   if j.input?'watch_id' then update public.source_watches set error_code=err,updated_at=now() where workspace_id=j.workspace_id and id=(j.input->>'watch_id')::uuid;end if;
   if (j.provider_started_at is not null and (coalesce((p_payload->>'unknown')::boolean,false) or err='execution_failed')) or (j.external_id is not null and not coalesce((p_payload->>'retryable')::boolean,false)) then
    update public.jobs set status='reconciliation_required',error_code=err,lease_until=null,updated_at=now() where id=j.id;update public.budget_reservations set state='reconciliation_required' where id=j.reservation_id;
-  elsif coalesce((p_payload->>'retryable')::boolean,false) and j.attempt<case when j.external_id is not null then 120 else 3 end then
+  elsif coalesce((p_payload->>'retryable')::boolean,false) and j.attempt<(case when j.external_id is not null then 120 else 3 end) then
    update public.jobs set status='retry_scheduled',provider_started_at=null,next_attempt_at=now()+interval '60 seconds',error_code=err,lease_until=null,updated_at=now() where id=j.id;update public.outbox_events set dispatched_at=null,lease_until=null where job_id=j.id;
   else
    update public.jobs set status='failed',error_code=err,lease_until=null,finished_at=now(),updated_at=now() where id=j.id;update public.budget_reservations set state=case when j.external_id is not null then 'reconciliation_required' else 'released' end where id=j.reservation_id and state='reserved';

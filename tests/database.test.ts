@@ -17,8 +17,13 @@ beforeAll(async () => {
   await db.exec(
     `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text);grant usage on schema auth to authenticated,service_role;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;create function auth.role() returns text language sql stable as $$select auth.jwt()->>'role'$$;`,
   );
-  for (const file of (await readdir('supabase/migrations')).sort())
-    await db.exec(await readFile('supabase/migrations/' + file, 'utf8'));
+  for (const file of (await readdir('supabase/migrations')).sort()) {
+    try {
+      await db.exec(await readFile('supabase/migrations/' + file, 'utf8'));
+    } catch (error) {
+      throw new Error('Migration ' + file + ': ' + (error as Error).message, { cause: error });
+    }
+  }
   await db.exec(
     `insert into auth.users(id,email) values('${a}','a@example.test'),('${b}','b@example.test'),('${admin}','admin@example.test');insert into public.workspaces(id,name,pack_key) values('${wa}','A','sales'),('${wb}','B','recruitment');insert into public.memberships(workspace_id,user_id,role) values('${wa}','${a}','operator'),('${wb}','${b}','owner');insert into public.platform_admins values('${admin}',now());insert into public.contacts(workspace_id,name) values('${wa}','Contact A'),('${wb}','Contact B');`,
   );
