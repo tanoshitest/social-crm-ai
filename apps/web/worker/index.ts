@@ -594,20 +594,29 @@ app.get('/api/v1/bot-keys', async (c) => {
 });
 app.get('/api/v1/export/contacts', async (c) => {
   requireScope(c.get('context'), 'contacts:export');
-  const { data, error } = await human(c)
+  const { data, error, count } = await human(c)
     .from('contacts')
-    .select('name,email,phone')
+    .select('name,email,phone', { count: 'exact' })
     .eq('workspace_id', c.get('context').workspaceId)
     .is('deleted_at', null)
     .order('id')
-    .limit(1001);
+    .limit(1000);
   databaseError(error);
-  if ((data?.length ?? 0) > 1000)
+  // PostgREST may cap the returned rows at 1,000 independently of the requested limit.
+  if (count === null)
+    throw new AppError(
+      503,
+      'export_count_unavailable',
+      'Không xác nhận được số lượng liên hệ. Hãy thử lại.',
+    );
+  if (count > 1000)
     throw new AppError(
       422,
       'export_too_large',
       'Export trực tiếp hỗ trợ tối đa 1.000 liên hệ. Dữ liệu không bị cắt bớt.',
     );
+  if ((data?.length ?? 0) !== count)
+    throw new AppError(503, 'export_incomplete', 'Dữ liệu export chưa đầy đủ. Hãy thử lại.');
   const audit = await human(c).rpc('audit_contact_export', {
     p_workspace: c.get('context').workspaceId,
   });

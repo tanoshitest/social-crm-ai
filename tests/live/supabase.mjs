@@ -329,6 +329,22 @@ async function verifyCrm(adminToken, adminUser, viewer, viewerToken) {
             assert.ok(rejected.status >= 400);
             assert.equal(rejected.data.message, 'version_required');
           });
+        if (pack === 'sales') {
+          ok(
+            await call('/rest/v1/contacts', {
+              method: 'POST',
+              body: Array.from({ length: 1001 }, (_, index) => ({
+                workspace_id: w,
+                name: 'Export boundary fixture ' + index,
+              })),
+            }),
+          );
+          const oversized = await fetch(origin + '/api/v1/export/contacts', {
+            headers: { Authorization: 'Bearer ' + adminToken, 'X-Workspace-Id': w },
+          });
+          assert.equal(oversized.status, 422);
+          assert.equal((await oversized.json()).error.code, 'export_too_large');
+        }
       },
     );
 }
@@ -775,7 +791,7 @@ try {
       await verifyCrm(verified.access_token, users[1], users[2], activated.access_token);
       if (origin === 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
         await test('live browser provisions workspace and persists CRM edits, notes and follow-up after reload', () =>
-          verifyBrowserCrm(origin, verified, runId, fixtures));
+          verifyBrowserCrm(origin, verified, runId, fixtures, activated));
     });
   });
   console.log(

@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -109,6 +110,7 @@ function currentModule() {
 }
 export function App() {
   const queryClient = useQueryClient();
+  const previousUserId = useRef<string | null>(null);
   const config = useQuery({ queryKey: ['config'], queryFn: () => api<AppConfig>('/config') });
   const [session, setSession] = useState<Session | null>(null),
     [authReady, setAuthReady] = useState(false);
@@ -123,6 +125,7 @@ export function App() {
     }
     void initialSession()
       .then((value) => {
+        previousUserId.current = value?.user.id ?? null;
         setSession(value);
         setAuthReady(true);
       })
@@ -131,8 +134,11 @@ export function App() {
         setAuthReady(true);
       });
     const { data } = client.auth.onAuthStateChange((event, value) => {
+      const nextUserId = value?.user.id ?? null;
+      if (previousUserId.current && previousUserId.current !== nextUserId)
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'config' });
+      previousUserId.current = nextUserId;
       setSession(value);
-      if (event === 'SIGNED_OUT') queryClient.clear();
       if (event === 'TOKEN_REFRESHED')
         void queryClient.invalidateQueries({ queryKey: ['mfa-assurance'] });
     });
