@@ -329,6 +329,22 @@ async function verifyCrm(adminToken, adminUser, viewer, viewerToken) {
             assert.ok(rejected.status >= 400);
             assert.equal(rejected.data.message, 'version_required');
           });
+        if (pack === 'sales') {
+          ok(
+            await call('/rest/v1/contacts', {
+              method: 'POST',
+              body: Array.from({ length: 1001 }, (_, index) => ({
+                workspace_id: w,
+                name: 'Export boundary fixture ' + index,
+              })),
+            }),
+          );
+          const oversized = await fetch(origin + '/api/v1/export/contacts', {
+            headers: { Authorization: 'Bearer ' + adminToken, 'X-Workspace-Id': w },
+          });
+          assert.equal(oversized.status, 422);
+          assert.equal((await oversized.json()).error.code, 'export_too_large');
+        }
       },
     );
 }
