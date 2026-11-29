@@ -200,7 +200,7 @@ try {
   assert.equal((await command(runBody, manualKey)).job_id, marketing.job_id);
   assert.equal((await db('/rest/v1/crm_cases?workspace_id=eq.' + workspace)).length, 2);
   const image = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
     'base64',
   );
   const form = new FormData();
