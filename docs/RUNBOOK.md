@@ -22,4 +22,4 @@ Chọn chính sách backup/PITR của Supabase theo plan tài khoản. Restore v
 
 ## Blockers trước go-live
 
-Cloudflare CI token; branch protection bị giới hạn gói GitHub hiện tại; cấu hình SMTP/custom domain nếu dùng; kích hoạt và MFA admin; live source và AI key/model; BOT roundtrip; queue/outbox/retry/DLQ; Workflows scheduler; OAuth/MCP client; pilot ba ngành; load/security review; backup/restore drill. Các module chưa đạt gate giữ tắt và không công bố hỗ trợ.
+Branch protection bị giới hạn gói GitHub hiện tại; cấu hình SMTP/custom domain nếu dùng; kích hoạt và MFA admin thật; live source và AI key/model; queue/outbox/retry/DLQ; Workflows scheduler; OAuth/MCP client; pilot ba ngành; load/security review; backup/restore drill. Token CI và BOT REST roundtrip đã kiểm chứng. Các module chưa đạt gate giữ tắt và không công bố hỗ trợ.

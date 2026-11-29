@@ -1,6 +1,6 @@
 # Phạm vi triển khai và bằng chứng
 
-Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). Ngày thực hiện: 29/11/2026 (Asia/Tokyo). Đây là implementation đang phát triển, chưa nghiệm thu V1 và chưa go-live. CI đã chạy thành công trên GitHub; deploy Cloudflare đang bị chặn ở preflight vì thiếu token CI.
+Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). Ngày thực hiện: 29/11/2026 (Asia/Tokyo). App nền đã deploy staging/production qua GitHub Actions, CI/CD và smoke đã đạt; chưa nghiệm thu V1 đầy đủ. Blocker token Cloudflare đã được giải quyết. Automation/MCP/Meta và các gate tiếp theo vẫn chưa hoàn tất.
 
 ## PRD đã chốt (P00-T01)
 
@@ -49,7 +49,7 @@ Tài khoản Cloudflare: tanomorivietnam@gmail.com. Repository private: tanoshit
 
 Tên secrets: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, VAULT_KEYS, VAULT_ACTIVE_VERSION, APP_ORIGIN. Value chỉ ở secret manager/Windows DPAPI ngoài repository. Staging/production có mật khẩu DB và vault key khác nhau.
 
-Workers URL dự kiến: `https://social-crm-ai.tanomorivietnam.workers.dev` và `https://social-crm-ai-staging.tanomorivietnam.workers.dev`; chưa coi là deployed. Redirects tương ứng `/auth/callback` và `/auth/reset`. Custom domain/SMTP chưa được cung cấp. Public signup phải tắt tại Auth; MFA quản trị phải enroll thật trước beta.
+Workers URL đã deployed: `https://social-crm-ai.tanomorivietnam.workers.dev` và `https://social-crm-ai-staging.tanomorivietnam.workers.dev`. Redirects tương ứng `/auth/callback` và `/auth/reset`. Custom domain/SMTP chưa được cung cấp. Public signup đã tắt tại Auth; MFA quản trị phải enroll thật trước beta. Static Assets có CSP/frame protection/referrer policy; JS/CSS fingerprinted dùng immutable cache, API riêng tư no-store.
 
 ## Bằng chứng local
 
@@ -58,8 +58,8 @@ Workers URL dự kiến: `https://social-crm-ai.tanomorivietnam.workers.dev` và
 - Vitest: vault AAD tenant/owner/connection, schema, CSV mapping/dedupe, CSV formula escaping, evidence/facts, provider error redaction, API routing.
 - Dependency audit sau cập nhật: không có cảnh báo đã biết tại lần chạy 29/11/2026.
 
-Kiểm chứng mới nhất: 33 Vitest PASS, 6 desktop E2E PASS, 12 live staging checks PASS. Live staging dùng Supabase Auth/PostgREST thật và Hono local: tenant isolation, chống nâng quyền, composite FK, suspend session, BOT import/create/read/replay/revoke, MFA AAL1/AAL2 và tạo workspace qua admin API. Dữ liệu là synthetic fixtures được ghi rõ; workspace fixture được suspend và user fixture bị ban sau test. Không diễn giải thành nguồn social thật hoặc pilot khách hàng.
+Kiểm chứng mới nhất: 33 Vitest PASS, 15 desktop E2E PASS, 13 live staging checks PASS. Live staging dùng Supabase Auth/PostgREST thật và Hono Worker Cloudflare: tenant isolation, chống nâng quyền, composite FK, suspend session, BOT import/create/read/replay/revoke, MFA AAL1/AAL2 và tạo workspace qua admin API; recovery một lần và đặt mật khẩu. E2E bổ sung callback invite/recovery, xóa token khỏi URL và lỗi hết hạn. Dữ liệu là synthetic fixtures được ghi rõ; workspace fixture được suspend và user fixture bị ban sau test. Không diễn giải thành nguồn social thật hoặc pilot khách hàng.
 
 Migrations 001–010 đã áp dụng staging và production qua GitHub Actions. Public signup đã tắt, exact redirect allowlist đã cấu hình. Generated types được lấy từ public schema staging. Super admin production `tanomorivietnam@gmail.com` đã bootstrap với audit, chưa có password mặc định, chưa gửi email; kích hoạt và MFA của tài khoản này còn chờ.
 
-Chưa đạt: source/provider live gate, job/queue runtime, MCP client, scheduler offline, production app deploy, restore drill và pilot. BOT REST roundtrip có bằng chứng nhưng chưa đóng toàn bộ P05.
+Chưa đạt: source/provider live gate, job/queue runtime, MCP client, scheduler offline, restore drill và pilot. BOT REST roundtrip có bằng chứng nhưng chưa đóng toàn bộ P05. Tài khoản super admin thật còn cần user tự đặt mật khẩu và enroll MFA.

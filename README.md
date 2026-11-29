@@ -4,6 +4,8 @@ Social CRM đa doanh nghiệp cho tuyển sinh, tuyển dụng và bán hàng. �
 
 **Đang phát triển; chưa nghiệm thu V1.** Automation, MCP và Meta chưa bật. Bản minh họa `/demo` chỉ dùng dữ liệu mẫu, không ghi dữ liệu và không thực hiện kết nối thật.
 
+App nền đã online: https://social-crm-ai.tanomorivietnam.workers.dev. Staging: https://social-crm-ai-staging.tanomorivietnam.workers.dev. P01 (repo/shell/CI/CD) đã kiểm chứng; P02–P10 còn các task/gate chưa hoàn tất. Link kích hoạt tài khoản dùng một lần được bàn giao riêng, không lưu vào repository.
+
 ## Chạy local
 
 Node 24, pnpm 9.15.9. Không dùng repo Git ở thư mục cha.
