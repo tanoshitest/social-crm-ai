@@ -1166,10 +1166,14 @@ function PlanEditor({ runtime: r, id, state }: { runtime: CrmRuntime; id: string
               onSubmit={(e) => {
                 e.preventDefault();
                 const d = new FormData(e.currentTarget);
-                void command('plan.schedule', {
-                  channel_id: p.target_connection_id,
-                  run_at: zonedInputToUtc(String(d.get('run_at')), r.workspace.timezone),
-                });
+                try {
+                  void command('plan.schedule', {
+                    channel_id: p.target_connection_id,
+                    run_at: zonedInputToUtc(String(d.get('run_at')), r.workspace.timezone),
+                  });
+                } catch {
+                  r.notify('Thời gian không hợp lệ trong múi giờ workspace.');
+                }
               }}
             >
               <label className="field">

@@ -70,7 +70,7 @@ export function mountMarketing(app: Hono<{ Bindings: Env; Variables: Variables }
         const rows =
           table === 'jobs'
             ? (data ?? []).map((row) => {
-                const raw = row as Record<string, unknown>,
+                const raw = row as unknown as Record<string, unknown>,
                   input = raw.input as Record<string, unknown> | null;
                 return {
                   ...raw,

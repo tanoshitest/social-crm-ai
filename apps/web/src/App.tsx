@@ -1439,10 +1439,10 @@ function Sources() {
       <div className="notice notice-inline">
         <ShieldCheck size={18} />
         <span>
-          Phạm vi dữ liệu là tập nguồn bạn cung cấp. Facebook Pages và Lead Ads đang chờ kiểm chứng
-          quyền.
+          Phạm vi dữ liệu là tập nguồn bạn cung cấp. Quản lý kết nối Page và đồng bộ nguồn trong
+          Tích hợp và Tự động hóa; Lead Ads chưa được hỗ trợ trong bản này.
         </span>
-        <Badge tone="warning">Chưa kết nối Meta</Badge>
+        <Badge tone="warning">Kiểm tra quyền theo kết nối</Badge>
       </div>
       <AnalysisWorkbench
         runtime={r}
@@ -2002,7 +2002,7 @@ function Integrations() {
             name: 'Facebook Pages',
             description: 'Cần Page token, đúng quyền endpoint và kiểm chứng tài khoản.',
             icon: Contact,
-            status: 'Chưa kết nối',
+            status: 'Quản lý theo từng kết nối',
           },
           {
             name: 'BOT & hệ thống ngoài',

@@ -1,6 +1,28 @@
 import { z } from 'zod';
 import { editorialTopic, editorialCheck, generatedDraft } from '@crm/contracts';
 import { ProviderError } from './index';
+async function imageJson(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw Error('empty_image_response');
+  const decoder = new TextDecoder();
+  let size = 0,
+    text = '';
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.byteLength;
+      if (size > 20 * 1024 * 1024) {
+        await reader.cancel();
+        throw Error('image_response_too_large');
+      }
+      text += decoder.decode(next.value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    reader.releaseLock();
+  }
+}
 export class EditorialAdapter {
   constructor(private fetcher: typeof fetch = fetch) {}
   async structured<T>(
@@ -138,12 +160,12 @@ export class EditorialAdapter {
       );
     }
     try {
-      const raw = (await r.json()) as {
+      const raw = (await imageJson(r)) as {
         data?: { b64_json?: string }[];
         usage?: { input_tokens?: number; output_tokens?: number };
       };
       const b64 = raw.data?.[0]?.b64_json;
-      if (!b64 || b64.length > 140000000) throw Error();
+      if (!b64 || b64.length > 20 * 1024 * 1024) throw Error();
       return {
         bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)),
         input_tokens: raw.usage?.input_tokens ?? null,

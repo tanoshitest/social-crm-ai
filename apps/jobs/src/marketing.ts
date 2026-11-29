@@ -44,6 +44,7 @@ type Plan = {
 };
 type Work = {
   id: string;
+  created_at: string;
   workspace_id: string;
   actor_id: string;
   type: string;
@@ -90,7 +91,7 @@ async function store(
   mime: string,
   kind: 'image' | 'video',
 ) {
-  if (!env.MEDIA_BUCKET || bytes.length === 0 || bytes.length > 100 * 1024 * 1024)
+  if (!env.MEDIA_BUCKET || bytes.length === 0 || bytes.length > 24 * 1024 * 1024)
     throw new ConnectorError('missing_media', false, true);
   const checksum = Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource)),
@@ -381,6 +382,16 @@ async function automation(env: MarketingEnv, repo: MarketingRepository, w: Work)
     return;
   }
   if (w.input.template === 'daily_content') {
+    // Reuse the committed plan after a consumer crash, even if newer sources arrived.
+    const { data: previous, error: previousError } = await query
+      .from('idempotency_records')
+      .select('response')
+      .eq('workspace_id', w.workspace_id)
+      .eq('key', key('plan'))
+      .eq('actor_id', w.actor_id)
+      .eq('action', 'marketing.command.plan.create')
+      .maybeSingle();
+    if (previousError) throw previousError;
     const { data, error } = await query
       .from('source_items')
       .select('id')
@@ -388,20 +399,22 @@ async function automation(env: MarketingEnv, repo: MarketingRepository, w: Work)
       .order('created_at', { ascending: false })
       .limit(Math.min(10, cfg.max_items ?? 5));
     if (error) throw error;
-    if (!data?.length) return;
-    const plan = await repo.command<Plan>(
-      w.workspace_id,
-      w.actor_id,
-      'plan.create',
-      {
-        title: 'Nội dung ' + new Date().toISOString().slice(0, 10),
-        goal: cfg.goal,
-        brand_profile_id: cfg.brand_profile_id,
-        provider_connection_id: cfg.provider_connection_id,
-        source_ids: data.map((s) => s.id),
-      },
-      key('plan'),
-    );
+    if (!data?.length && !previous?.response) return;
+    const plan = previous?.response
+      ? (previous.response as unknown as Plan)
+      : await repo.command<Plan>(
+          w.workspace_id,
+          w.actor_id,
+          'plan.create',
+          {
+            title: 'Nội dung ' + w.created_at.slice(0, 10),
+            goal: cfg.goal,
+            brand_profile_id: cfg.brand_profile_id,
+            provider_connection_id: cfg.provider_connection_id,
+            source_ids: (data ?? []).map((s) => s.id),
+          },
+          key('plan'),
+        );
     if (env.MARKETING_FLOW) {
       try {
         await env.MARKETING_FLOW.create({
@@ -427,7 +440,10 @@ async function automation(env: MarketingEnv, repo: MarketingRepository, w: Work)
       .eq('workspace_id', w.workspace_id)
       .is('deleted_at', null)
       .is('closed_at', null)
-      .lt('updated_at', new Date(Date.now() - (cfg.stale_days ?? 7) * 86400000).toISOString())
+      .lt(
+        'updated_at',
+        new Date(Date.parse(w.created_at) - (cfg.stale_days ?? 7) * 86400000).toISOString(),
+      )
       .order('updated_at')
       .limit(Math.min(10, cfg.max_items ?? 5));
     if (error) throw error;
@@ -450,7 +466,7 @@ async function automation(env: MarketingEnv, repo: MarketingRepository, w: Work)
         p_payload: {
           case_id: row.id,
           title: 'Chăm sóc hồ sơ chưa cập nhật',
-          due_at: new Date().toISOString(),
+          due_at: w.created_at,
         },
         p_idempotency_key: key(row.id),
         p_hash: 'a'.repeat(64),
