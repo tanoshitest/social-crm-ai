@@ -256,3 +256,25 @@ try {
   cleanupFailed = failures.length > 0;
 }
 if (cleanupFailed) throw new Error('Queue fixture cleanup failed');
+if (passed) {
+  assert.match(process.env.RELEASE_SHA, /^[a-f0-9]{40}$/);
+  assert.match(process.env.GITHUB_RUN_ID, /^[0-9]+$/);
+  const response = await fetch(url + '/rest/v1/release_receipts?on_conflict=environment', {
+    method: 'POST',
+    headers: {
+      apikey: service,
+      Authorization: 'Bearer ' + service,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates',
+    },
+    body: JSON.stringify({
+      environment: env,
+      sha: process.env.RELEASE_SHA,
+      run_id: process.env.GITHUB_RUN_ID,
+      verified_at: new Date().toISOString(),
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  assert.ok(response.ok, 'Record successful release receipt');
+  console.log('Release attestation recorded after all gates and fixture cleanup passed');
+}

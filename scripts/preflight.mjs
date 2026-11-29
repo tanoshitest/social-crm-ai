@@ -37,4 +37,26 @@ if (!process.env.DATABASE_URL.includes(target.supabase_ref))
 if (!process.env.GITHUB_ACTIONS)
   throw new Error('Production/staging deployments must run through GitHub Actions (DEC-008)');
 JSON.parse(process.env.VAULT_KEYS);
+if (expected === 'production') {
+  const origin = resources.default.staging.origin;
+  const [version, receipt] = await Promise.all(
+    ['/api/version', '/api/release'].map(async (path) => {
+      const response = await fetch(origin + path, {
+        signal: AbortSignal.timeout(20000),
+        redirect: 'error',
+      });
+      if (!response.ok) throw new Error('Staging release attestation unavailable');
+      return response.json();
+    }),
+  );
+  if (
+    !process.env.RELEASE_SHA ||
+    version.sha !== process.env.RELEASE_SHA ||
+    !receipt.verified ||
+    receipt.sha !== process.env.RELEASE_SHA
+  )
+    throw new Error(
+      'Production requires the exact SHA with a successful staging release receipt before any migration/deployment',
+    );
+}
 console.log('Deployment configuration present; environment resource mapping: PASS');

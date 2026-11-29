@@ -47,6 +47,18 @@ Script tạo lại `deploy/resources.json`: worker, consumer, queue/DLQ, R2 buck
 
 Nếu dùng custom domain, cấu hình route/domain cho Worker tại Cloudflare và dùng đúng origin trong map, Auth redirects và GitHub secret. `jobs_origin` vẫn là Workers URL của consumer; không dùng domain app để đoán địa chỉ consumer.
 
+Nếu nhận ZIP không có Git history, tạo repo GitHub trống/private của khách. Sau khi cấu hình resources, vault và Environments, tạo Git repository local trên nhánh `develop`, commit source rồi push vào repo đó. Ví dụ:
+
+```sh
+git init -b develop
+git add .
+git commit -m "Initial customer installation"
+git remote add origin <CUSTOMER_GITHUB_REPO_URL>
+git push -u origin develop
+```
+
+Không chạy `git init` lại nếu đã clone repo. Lần đầu, đặt `develop` làm default branch để GitHub nhận Deploy workflow; sau khi staging đạt, tạo/promote `main` cùng SHA và có thể đổi default branch thành `main`. Với fork riêng, tạo `develop` từ code đã cấu hình và push staging trước. Không push bản chưa qua staging lên `main` để cài lần đầu.
+
 ## 4. Tạo vault key khác nhau cho hai môi trường
 
 ```sh
@@ -96,7 +108,7 @@ Local Supabase có thể khởi động bằng Supabase CLI/Docker theo cấu h�
 2. Sau CI thành công, Deploy workflow checkout đúng SHA, preflight và migrate schema.
 3. Pipeline provision queue/DLQ, bucket R2 private, namespace OAuth KV riêng từng môi trường và Workflows; deploy consumer trước producer; lưu secret qua stdin.
 4. Smoke kiểm tra SHA, API/SPA, auth, private cache và headers. Queue gate tạo fixture tổng hợp, kiểm tra nhập/replay/key revoke và job chạy thật; không gửi email hoặc gọi model có tính phí.
-5. Chỉ khi staging deployment và các gate thành công, promote **cùng SHA** lên `main` (fast-forward từ develop). Production kiểm tra SHA đã có trên staging trước khi bật runtime.
+5. Chỉ khi staging deployment và các gate thành công, promote **cùng SHA** lên `main` (fast-forward từ develop). Gate ghi release receipt sau khi cleanup fixture thành công; production preflight kiểm tra `/api/release` và SHA staging trước cả migration/deploy.
 
 Nếu chọn merge commit cho promotion, cần đưa chính merge commit đó qua staging trước. Không tắt kiểm tra SHA để tránh bước này.
 

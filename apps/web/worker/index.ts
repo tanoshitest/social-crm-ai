@@ -11,6 +11,7 @@ import {
   cursorEncode,
 } from '@crm/domain';
 import { databaseError, mutate } from '@crm/domain/database';
+import { machineClient } from '@crm/domain/trusted-machine-repository';
 import { manifests, csvCell } from '@crm/connectors';
 import {
   caseInput,
@@ -147,6 +148,20 @@ app.get('/api/config', (c) =>
     releaseReady: false,
   }),
 );
+app.get('/api/release', async (c) => {
+  if (!c.env.SUPABASE_URL || !c.env.SUPABASE_SERVICE_ROLE_KEY) return c.json({ verified: false });
+  const { data, error } = await machineClient(c.env as Required<Env>)
+    .from('release_receipts')
+    .select('sha,run_id,verified_at')
+    .eq('environment', c.env.APP_ENV)
+    .maybeSingle();
+  databaseError(error);
+  return c.json({
+    verified: !!data && data.sha === c.env.RELEASE_SHA,
+    environment: c.env.APP_ENV,
+    ...data,
+  });
+});
 app.get('/api/v1/openapi.json', (c) => c.json(openapi));
 mountOAuthPublic(app);
 app.use('/api/v1/*', authenticate);
