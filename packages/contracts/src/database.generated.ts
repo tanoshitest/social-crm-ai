@@ -2455,6 +2455,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          jobs_enabled: boolean
           max_concurrent_jobs: number
           monthly_budget_units: number
           name: string
@@ -2467,6 +2468,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          jobs_enabled?: boolean
           max_concurrent_jobs?: number
           monthly_budget_units?: number
           name: string
@@ -2479,6 +2481,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          jobs_enabled?: boolean
           max_concurrent_jobs?: number
           monthly_budget_units?: number
           name?: string
@@ -2504,6 +2507,7 @@ export type Database = {
         Returns: {
           created_at: string
           id: string
+          jobs_enabled: boolean
           max_concurrent_jobs: number
           monthly_budget_units: number
           name: string

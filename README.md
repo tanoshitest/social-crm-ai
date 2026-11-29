@@ -24,7 +24,7 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-`pnpm test:db` chạy PostgreSQL/RLS/RPC bằng PGlite; kết quả không đồng nghĩa Supabase Auth/PostgREST live đã được kiểm chứng. Docker Desktop trên máy hiện không khởi động được, nên local Supabase stack chưa được nghiệm thu.
+`pnpm test:db` chạy PostgreSQL/RLS/RPC bằng PGlite. Bộ live staging riêng đã kiểm chứng Supabase Auth/PostgREST và Hono với synthetic fixtures, ghi kết quả trong master plan. Docker Desktop trên máy hiện không khởi động được, nên local Supabase stack chưa được nghiệm thu.
 
 ## Source layout
 

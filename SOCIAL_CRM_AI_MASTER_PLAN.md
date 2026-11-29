@@ -14,15 +14,15 @@
 | Trường | Giá trị ban đầu |
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
-| Commit đã kiểm chứng gần nhất | CHƯA CÓ |
+| Commit đã kiểm chứng gần nhất | e50b4ae27643ca2a577ae4950f4dabf3dbe6a614 — CI GitHub PASS |
 | Phase hiện tại | P00 |
 | Task tiếp theo | P01-T05: push CI/CD; P00-T03/T04 còn live gate |
 | Task đang thực hiện | P01-T05; triển khai phần độc lập P02–P04, schema nền P05–P09 |
-| Task đã kiểm chứng gần nhất | P01-T03: desktop UI 3 viewports, 6 E2E PASS |
+| Task đã kiểm chứng gần nhất | P02-T04: signature/issuer/audience/expiry + live membership/tenant/suspend PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
 | Blocker | BLK-001 CI Cloudflare token; BLK-002 live AI/source; BLK-003 GitHub private branch protection cần Pro; BLK-004 SMTP/MFA/pilot/restore chưa đạt |
-| Lệnh kiểm tra gần nhất và kết quả | pnpm test: 23 PASS; pnpm test:e2e: 6 PASS (3 viewports); audit: 0 vulnerabilities; build PASS |
+| Lệnh kiểm tra gần nhất và kết quả | pnpm test: 33 PASS; E2E: 6 PASS; live staging: 12 PASS; CI GitHub PASS; audit: 0 vulnerabilities; build PASS |
 | Việc tiếp theo | Chạy CI trên GitHub, migrate đúng environment, bootstrap admin, kiểm chứng live gates; không coi scaffold là V1 hoàn thành |
 | Cập nhật gần nhất | 29/11/2026 — triển khai local, tạo repo và hai Supabase projects; chưa go-live |
 
@@ -587,12 +587,12 @@ Source dedupe dùng namespace ổn định của provider/account/Page, không d
 
 | Phase | Trạng thái | Ngày | Dependency bắt buộc | Kết quả |
 | --- | --- | --- | --- | --- |
-| [P00](#phase-p00) | NOT_STARTED | 2–3 | Không có; cần kiểm kê repo và tài khoản thực tế | Đặc tả, contracts và capability matrix; live gates bị chặn phải ghi riêng |
-| [P01](#phase-p01) | NOT_STARTED | 3–4 | Quyết định kiến trúc và contracts nền của P00 | Repo và app shell lên Cloudflare qua CI |
-| [P02](#phase-p02) | NOT_STARTED | 4–6 | P01 | Tài khoản và tenant isolation kiểm chứng |
-| [P03](#phase-p03) | NOT_STARTED | 5–7 | P02 | CRM thủ công và ba ngành chạy trên cùng core |
-| [P04](#phase-p04) | NOT_STARTED | 3–5 | P02; sử dụng contracts của P03 khi liên quan | Một provider end-to-end và vault/grants an toàn |
-| [P05](#phase-p05) | NOT_STARTED | 5–7 | P03 + P04 | BOT REST và nền job chạy được, không trùng dữ liệu |
+| [P00](#phase-p00) | IN_PROGRESS | 2–3 | Không có; cần kiểm kê repo và tài khoản thực tế | Đặc tả, contracts và capability matrix; live gates bị chặn phải ghi riêng |
+| [P01](#phase-p01) | IN_PROGRESS | 3–4 | Quyết định kiến trúc và contracts nền của P00 | Repo và app shell lên Cloudflare qua CI |
+| [P02](#phase-p02) | IN_PROGRESS | 4–6 | P01 | Tài khoản và tenant isolation kiểm chứng |
+| [P03](#phase-p03) | IN_PROGRESS | 5–7 | P02 | CRM thủ công và ba ngành chạy trên cùng core |
+| [P04](#phase-p04) | IN_PROGRESS | 3–5 | P02; sử dụng contracts của P03 khi liên quan | Một provider end-to-end và vault/grants an toàn |
+| [P05](#phase-p05) | IN_PROGRESS | 5–7 | P03 + P04 | BOT REST và nền job chạy được, không trùng dữ liệu |
 | [P06](#phase-p06) | NOT_STARTED | 5–8 | P05; mỗi connector có quyền nguồn riêng | Ingestion nguồn thật có provenance/checkpoint |
 | [P07](#phase-p07) | NOT_STARTED | 4–6 | P04 + P05 + P06-T01–T02; nguồn thật hoặc fixture được ghi rõ | Trend/content có evidence, version và duyệt |
 | [P08](#phase-p08) | NOT_STARTED | 4–6 | P05 + P07; publish phụ thuộc connector có quyền | Workflow mẫu chạy lịch và phục hồi đúng |
@@ -607,7 +607,7 @@ Source dedupe dùng namespace ổn định của provider/account/Page, không d
 
 ## P00. Chốt đặc tả và kiểm chứng đường đi thật
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS  
 **Dependency:** Không có; cần kiểm kê repo và tài khoản thực tế.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -697,7 +697,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P01. Dựng repo giao diện nền và auto deploy
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS  
 **Dependency:** Quyết định kiến trúc và contracts nền của P00.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -787,7 +787,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P02. Tài khoản đa doanh nghiệp và super admin
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS  
 **Dependency:** P01.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -797,7 +797,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P02-T01 — Tạo workspaces, memberships, platform_admins, audit_events và RLS/grants ban đầu
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo workspaces, memberships, platform_admins, audit_events và RLS/grants ban đầu; chống quan hệ sai tenant.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -824,7 +824,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P02-T04 — Viết UserContext và authorization middleware
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Viết UserContext và authorization middleware; người có nhiều membership chọn workspace và server kiểm tra lại.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -877,7 +877,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P03. CRM lõi và bộ cấu hình đa ngành
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS  
 **Dependency:** P02.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -967,7 +967,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P04. BYOK và cổng gọi model AI
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS  
 **Dependency:** P02; sử dụng contracts của P03 khi liên quan.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1059,7 +1059,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P05. API key cho BOT và nền tảng job
 
-**Trạng thái:** NOT_STARTED  
+**Trạng thái:** IN_PROGRESS  
 **Dependency:** P03 + P04.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -1880,3 +1880,19 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - BLK-004: Docker Desktop không khởi động được; PGlite checks không thay Supabase stack/Auth/PostgREST gate. SMTP/custom domain, restore drill và pilot chưa có.
 - Checks thực tế: pnpm test 23 PASS; pnpm test:e2e 6 PASS; pnpm build PASS; pnpm audit 0 vulnerabilities. Các checks sẽ chạy lại khi code thay đổi.
 - Quyết định DEC-013: tách repository riêng trong CRM vì thư mục cha là repo dự án khác và có uncommitted changes; không sửa repo cha. DEC-014: capability chưa có runtime/live evidence giữ tắt, không dựng success bằng mock.
+
+
+### Nhật ký triển khai 29/11/2026 — checkpoint 2
+
+- Commit kiểm chứng e50b4ae27643ca2a577ae4950f4dabf3dbe6a614; CI GitHub: https://github.com/tanoshitest/social-crm-ai/actions/runs/46234817876 — SUCCESS. CI trước đó c82144c, 025ea49, d7e3073 cũng SUCCESS.
+- Migration staging: https://github.com/tanoshitest/social-crm-ai/actions/runs/46234851044 — SUCCESS. Migration production: https://github.com/tanoshitest/social-crm-ai/actions/runs/46234853953 — SUCCESS. Applied 001–010; mọi sửa tiếp theo dùng migration mới.
+- Deploy GitHub Actions đã thực thi, dừng đúng ở preflight vì thiếu CLOUDFLARE_API_TOKEN (ví dụ run 46234470199). Chưa có Worker app live. URL workers.dev trong tài liệu vẫn là URL dự kiến.
+- P02-T01 VERIFIED: local PostgreSQL RLS/constraints/RPC và direct live PostgREST: hai tenant không đọc/ghi/tham chiếu lẫn nhau; viewer không insert; membership/platform_admin/job/approval/budget client writes bị chặn.
+- P02-T04 VERIFIED: 6 signed JWT tests với đúng/sai signature, issuer, audience, expiry, role; live JWT đi Hono, tenant trái phép 403, suspend membership chặn session đang còn hạn.
+- Live staging script tests/live/supabase.mjs: 12 PASS trên Hono local port 5174 nối Supabase staging thật. Bao gồm external BOT REST key → me → import signal → replay/conflict → draft → case → read → revoke, và MFA enrollment/challenge/verify → AAL2 admin create workspace. Synthetic fixtures chỉ dùng để test, không thay P00 nguồn social/live AI hoặc pilot. Fixture workspaces suspend và fixture users ban sau khi kiểm tra.
+- Super admin production tanomorivietnam@gmail.com đã tạo Auth user và platform_admin bằng server credential, có audit platform_admin.bootstrap; không default password, không gửi email. User chưa kích hoạt/chưa enroll MFA; không đánh P02-T02 hoàn thành.
+- Public signup đã tắt ở cả hai Auth project; Site URL và exact callbacks/reset URLs cấu hình theo environment. Custom SMTP/domain còn thiếu.
+- Public generated types lấy từ staging bằng pnpm db:types. Vault AAD/encryption, budget overdraft/transaction rollback, approval invalidation và database-computed digest có tests. Job runtime chưa hoàn tất nên API và DB cùng fail closed; không nhận accepted job rồi để treo.
+- Final local checks trước checkpoint: lint PASS, typecheck PASS, Vitest 33 PASS, desktop E2E 6 PASS, build PASS, dependency audit 0 vulnerabilities. Local Supabase Docker vẫn NOT_RUN do Docker Desktop không khởi động; live PostgREST đã chạy riêng.
+- Các phần P02–P05 được triển khai trong phạm vi độc lập theo C3/G khi chờ cloud/provider; không phase nào đóng VERIFIED. P05 job runtime, P06 nguồn thật, P07 AI/trend, P08 automation, P09 MCP và P10 pilot/restore vẫn còn task/gate bắt buộc.
+- Blocker còn hiệu lực: BLK-001 Cloudflare CI token (không dùng OAuth tạm thay token CI); BLK-002 AI key/model và nguồn đủ quyền; BLK-003 private branch protection cần GitHub Pro; BLK-004 user activation/MFA, SMTP, runtime/restore/pilot gates chưa đủ.

@@ -1879,7 +1879,7 @@ function Developer() {
               OpenAPI JSON
             </a>
           </div>
-          <pre>{`curl ${location.origin}/api/v1/me \\n  -H 'Authorization: Bearer <CRM_API_KEY>'`}</pre>
+          <pre>{`curl ${location.origin}/api/v1/me -H 'Authorization: Bearer <CRM_API_KEY>'`}</pre>
           <p className="panel-description">
             BOT không cần gửi workspace ID: server suy ra từ key. Mutation cần thêm Idempotency-Key.
           </p>

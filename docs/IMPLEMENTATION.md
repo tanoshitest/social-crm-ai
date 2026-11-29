@@ -1,6 +1,6 @@
 # Phạm vi triển khai và bằng chứng
 
-Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). Ngày thực hiện: 29/11/2026 (Asia/Tokyo). Đây là implementation đang phát triển, chưa nghiệm thu V1 và chưa go-live.
+Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). Ngày thực hiện: 29/11/2026 (Asia/Tokyo). Đây là implementation đang phát triển, chưa nghiệm thu V1 và chưa go-live. CI đã chạy thành công trên GitHub; deploy Cloudflare đang bị chặn ở preflight vì thiếu token CI.
 
 ## PRD đã chốt (P00-T01)
 
@@ -58,4 +58,8 @@ Workers URL dự kiến: `https://social-crm-ai.tanomorivietnam.workers.dev` và
 - Vitest: vault AAD tenant/owner/connection, schema, CSV mapping/dedupe, CSV formula escaping, evidence/facts, provider error redaction, API routing.
 - Dependency audit sau cập nhật: không có cảnh báo đã biết tại lần chạy 29/11/2026.
 
-Chi tiết lệnh/kết quả cuối cùng được ghi trong master plan. Provider live, BOT roundtrip, MCP client, scheduler offline, production deploy và restore drill chưa đạt gate.
+Kiểm chứng mới nhất: 33 Vitest PASS, 6 desktop E2E PASS, 12 live staging checks PASS. Live staging dùng Supabase Auth/PostgREST thật và Hono local: tenant isolation, chống nâng quyền, composite FK, suspend session, BOT import/create/read/replay/revoke, MFA AAL1/AAL2 và tạo workspace qua admin API. Dữ liệu là synthetic fixtures được ghi rõ; workspace fixture được suspend và user fixture bị ban sau test. Không diễn giải thành nguồn social thật hoặc pilot khách hàng.
+
+Migrations 001–010 đã áp dụng staging và production qua GitHub Actions. Public signup đã tắt, exact redirect allowlist đã cấu hình. Generated types được lấy từ public schema staging. Super admin production `tanomorivietnam@gmail.com` đã bootstrap với audit, chưa có password mặc định, chưa gửi email; kích hoạt và MFA của tài khoản này còn chờ.
+
+Chưa đạt: source/provider live gate, job/queue runtime, MCP client, scheduler offline, production app deploy, restore drill và pilot. BOT REST roundtrip có bằng chứng nhưng chưa đóng toàn bộ P05.
