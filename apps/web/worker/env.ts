@@ -1,0 +1,23 @@
+import type { AppContext } from '@crm/contracts';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { TrustedMachineRepository } from '@crm/domain/trusted-machine-repository';
+export interface Env {
+  ASSETS: Fetcher;
+  APP_ENV: string;
+  RELEASE_SHA?: string;
+  APP_ORIGIN?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  VAULT_KEYS?: string;
+  VAULT_ACTIVE_VERSION?: string;
+}
+export type Variables = {
+  requestId: string;
+  context: AppContext;
+  db: SupabaseClient;
+  machine?: TrustedMachineRepository;
+  jwt: string;
+  userId: string;
+  aal: string;
+};

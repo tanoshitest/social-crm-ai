@@ -1,0 +1,61 @@
+# Phạm vi triển khai và bằng chứng
+
+Nguồn yêu cầu chuẩn: [SOCIAL_CRM_AI_MASTER_PLAN.md](../SOCIAL_CRM_AI_MASTER_PLAN.md). Ngày thực hiện: 29/11/2026 (Asia/Tokyo). Đây là implementation đang phát triển, chưa nghiệm thu V1 và chưa go-live.
+
+## PRD đã chốt (P00-T01)
+
+Hai dòng nghiệp vụ: nguồn → signal → contact/case → giao xử lý → kết quả; nguồn nội dung → trend/brief → draft → duyệt theo version → đo hiệu quả. Một core CRM, ba packs có version: education, recruitment và sales. Application gắn một case/contact/vacancy; enrollment gắn case/learner/course/cohort; opportunity có giá trị và sản phẩm. Một contact có nhiều case; không gộp theo tên.
+
+Vai trò: platform admin riêng (MFA bắt buộc), owner/admin workspace, operator, viewer và BOT có scopes. Chỉ platform admin cấp tài khoản mới. Giao diện tiếng Việt, desktop: app shell, list, kanban, form/timeline, nguồn, content, tích hợp, developer và quản trị. Module chưa có runtime ghi rõ chưa khả dụng.
+
+Giữ nguyên DEC-001–012: pnpm TypeScript monorepo; React/Vite + Hono trên Workers; Supabase Auth/Postgres; private R2; Queues/Cron/Workflows; domain/contracts chung; REST v1 làm contract gốc; GitHub Actions là bộ điều phối deploy duy nhất. Không thay Supabase bằng D1 hoặc đăng nhập ChatGPT.
+
+## Ma trận quyền
+
+| Thao tác | Owner/admin | Operator | Viewer | BOT |
+|---|---|---|---|---|
+| Đọc CRM/content | Có | Có | Có | Scope riêng |
+| Ghi CRM/draft | Có | Có | Không | Scope riêng |
+| Duyệt content | Có | Không | Không | Không |
+| Export contacts | Có | Không | Không | Chưa hỗ trợ |
+| Key cá nhân | Chỉ của mình/grant | Chỉ của mình/grant | Không | Grant riêng, không thấy secret |
+| Cấp key BOT | Có | Không | Không | Không |
+| Tạo workspace/mời user | Platform role + AAL2 | Không | Không | Không |
+
+Human JWT được xác minh bằng JWKS, issuer, audience, expiry và current membership; DB RPC kiểm tra lại auth.uid(). BOT lấy tenant từ digest key, không từ request. RLS đọc dữ liệu; bảng nhạy cảm không cho client ghi trực tiếp. Quan hệ tenant dùng composite foreign keys. Idempotency và version conflict ở RPC transaction.
+
+## Connector matrix (P00-T02)
+
+| Nguồn | Dữ liệu/endpoint | Quyền | Owner | Trạng thái / evidence |
+|---|---|---|---|---|
+| CSV | `/api/v1/signals/batch` | User + signals:write | Workspace owner | Contract/local test; chưa nhập nguồn thật |
+| BOT | REST v1 | Digest API key, scope, active creator | Workspace owner | Code/contract; live roundtrip chưa chạy |
+| Webhook | Chưa đăng ký public endpoint | Signature provider + replay protection | Chủ nguồn | DISCONNECTED, không giả webhook đã chạy |
+| Meta Pages | Graph Page feed/comments/insights theo endpoint được duyệt | Page token + pages_read_engagement và quyền endpoint | Chủ app Meta chưa chỉ định | DISCONNECTED; không pin Graph version khi chưa test |
+| Meta Lead Ads | Webhook leadgen + retrieve lead | leads_retrieval, Page tasks, Leads Access Manager | Chủ app Meta chưa chỉ định | DISCONNECTED; App Review chưa bắt đầu |
+| Meta publish | Page feed | pages_manage_posts + approval version | Chủ app Meta chưa chỉ định | DISABLED; không xuất bản |
+| RSS/web | Chưa chọn host/adapter | Nguồn được phép, allowlist | Chưa chỉ định | NOT_STARTED, URL bằng chứng không tự fetch |
+
+App Review/Business Verification/non-app-role test chưa có bằng chứng. Không hỗ trợ Facebook Groups API cũ hoặc tìm mọi profile/bài viết. Không coi AI key là Facebook token.
+
+## Resources và secrets (P00-T06)
+
+| Môi trường | Supabase | Worker | GitHub environment |
+|---|---|---|---|
+| staging | aovpjmlrmdsrxjxexexu | social-crm-ai-staging | staging |
+| production | hzwrkpwjcbkgbfougkor | social-crm-ai | production |
+
+Tài khoản Cloudflare: tanomorivietnam@gmail.com. Repository private: tanoshitest/social-crm-ai. Super admin yêu cầu: tanomorivietnam@gmail.com. Resource ID không phải secret. Queue/R2/OAuth KV chưa được provision; không tuyên bố đang chạy. Project cũ IKIGAI HUB không bị sửa.
+
+Tên secrets: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, VAULT_KEYS, VAULT_ACTIVE_VERSION, APP_ORIGIN. Value chỉ ở secret manager/Windows DPAPI ngoài repository. Staging/production có mật khẩu DB và vault key khác nhau.
+
+Workers URL dự kiến: `https://social-crm-ai.tanomorivietnam.workers.dev` và `https://social-crm-ai-staging.tanomorivietnam.workers.dev`; chưa coi là deployed. Redirects tương ứng `/auth/callback` và `/auth/reset`. Custom domain/SMTP chưa được cung cấp. Public signup phải tắt tại Auth; MFA quản trị phải enroll thật trước beta.
+
+## Bằng chứng local
+
+- PostgreSQL PGlite chạy SQL migrations/RLS/RPC; không thay live Supabase Data API gate.
+- Playwright: ba viewport 1366×768, 1440×900, 1920×1080; demo read-only, search/list/kanban, workspace switch, content dialog, deep SPA/API routing.
+- Vitest: vault AAD tenant/owner/connection, schema, CSV mapping/dedupe, CSV formula escaping, evidence/facts, provider error redaction, API routing.
+- Dependency audit sau cập nhật: không có cảnh báo đã biết tại lần chạy 29/11/2026.
+
+Chi tiết lệnh/kết quả cuối cùng được ghi trong master plan. Provider live, BOT roundtrip, MCP client, scheduler offline, production deploy và restore drill chưa đạt gate.

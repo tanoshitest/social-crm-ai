@@ -1,0 +1,4 @@
+{
+  "production":{"supabase_ref":"hzwrkpwjcbkgbfougkor","worker":"social-crm-ai","jobs_worker":"social-crm-ai-jobs","queue":"social-crm-ai-production","dlq":"social-crm-ai-production-dlq","r2":"social-crm-ai-production-files"},
+  "staging":{"supabase_ref":"aovpjmlrmdsrxjxexexu","worker":"social-crm-ai-staging","jobs_worker":"social-crm-ai-jobs-staging","queue":"social-crm-ai-staging","dlq":"social-crm-ai-staging-dlq","r2":"social-crm-ai-staging-files"}
+}

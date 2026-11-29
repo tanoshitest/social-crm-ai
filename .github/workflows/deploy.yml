@@ -1,0 +1,52 @@
+name: Deploy
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, develop]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+    env:
+      DEPLOY_ENV: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      VAULT_KEYS: ${{ secrets.VAULT_KEYS }}
+      VAULT_ACTIVE_VERSION: ${{ secrets.VAULT_ACTIVE_VERSION }}
+      APP_ORIGIN: ${{ secrets.APP_ORIGIN }}
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm preflight
+      - run: pnpm build
+      - name: Expand schema before deploying producer
+        run: npx --yes supabase@3.4.0 db push --remote="$DATABASE_URL" --skip-vault --yes
+      - name: Deploy reviewed app artifact
+        run: pnpm deploy:${DEPLOY_ENV}
+      - run: pnpm smoke
+      - name: Record release provenance
+        run: printf '%s\n' "$RELEASE_SHA" > release-sha.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ env.DEPLOY_ENV }}
+          path: release-sha.txt

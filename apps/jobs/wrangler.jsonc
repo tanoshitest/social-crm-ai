@@ -1,0 +1,12 @@
+{
+  "name": "social-crm-ai-jobs-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "APP_ENV": "local" },
+  "observability": { "enabled": true },
+  "env": {
+    "staging": { "name": "social-crm-ai-jobs-staging", "vars": { "APP_ENV": "staging" } },
+    "production": { "name": "social-crm-ai-jobs", "vars": { "APP_ENV": "production" } },
+  },
+}

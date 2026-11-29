@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "social-crm-ai-local",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/mcp", "/.well-known/*"],
+  },
+  "vars": { "APP_ENV": "local", "RELEASE_SHA": "local" },
+  "observability": { "enabled": true },
+  "env": {
+    "staging": { "name": "social-crm-ai-staging", "vars": { "APP_ENV": "staging" } },
+    "production": { "name": "social-crm-ai", "vars": { "APP_ENV": "production" } },
+  },
+}

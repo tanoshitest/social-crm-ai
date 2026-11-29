@@ -1,0 +1,10 @@
+{
+  "name": "@crm/ai",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@crm/contracts": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,14 @@
+project_id = "social-crm-ai-staging"
+[api]
+schemas = ["public"]
+max_rows = 100
+[auth]
+site_url = "https://social-crm-ai-staging.tanomorivietnam.workers.dev"
+additional_redirect_urls = ["https://social-crm-ai-staging.tanomorivietnam.workers.dev/auth/callback", "https://social-crm-ai-staging.tanomorivietnam.workers.dev/auth/reset"]
+enable_signup = false
+jwt_expiry = 3600
+[auth.email]
+enable_confirmations = true
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true

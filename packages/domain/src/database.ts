@@ -1,0 +1,70 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { AppContext } from '@crm/contracts';
+import { AppError, requestHash } from './index';
+export type DatabaseConfig = { SUPABASE_URL: string; SUPABASE_ANON_KEY: string };
+export function userDatabase(config: DatabaseConfig, jwt: string) {
+  return createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY, {
+    global: { headers: { Authorization: `Bearer ${jwt}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+export function databaseError(error: { message: string; code?: string } | null) {
+  if (!error) return;
+  const codes: Record<string, [number, string]> = {
+    permission_denied: [403, 'Bạn chưa có quyền thực hiện thao tác này.'],
+    unauthorized: [401, 'Phiên hoặc API key không còn hiệu lực.'],
+    not_found: [404, 'Không tìm thấy bản ghi.'],
+    version_conflict: [409, 'Bản ghi đã thay đổi. Vui lòng tải lại.'],
+    idempotency_conflict: [409, 'Idempotency key đã dùng cho nội dung khác.'],
+    budget_exceeded: [429, 'Đã hết hạn mức sử dụng của ứng dụng.'],
+    capability_unavailable: [422, 'Khả năng này chưa được bật.'],
+    connection_unverified: [422, 'Kết nối AI chưa được kiểm chứng.'],
+    application_required: [422, 'Cần liên kết ứng viên và vị trí trước khi chuyển bước.'],
+    enrollment_required: [422, 'Cần liên kết học viên và khóa học.'],
+    invalid_custom_field: [422, 'Trường riêng không đúng bộ cấu hình ngành.'],
+    invalid_outcome: [422, 'Kết quả không phù hợp ngành.'],
+    invalid_guardian: [422, 'Học viên không thuộc người liên hệ này.'],
+    invalid_evidence: [422, 'Nguồn không thuộc workspace hiện tại.'],
+    required_field_missing: [422, 'Thiếu trường bắt buộc cho bước này.'],
+  };
+  const match = Object.keys(codes).find((c) => error.message === c);
+  if (match) {
+    const [status, message] = codes[match];
+    throw new AppError(status, match, message);
+  }
+  if (
+    error.code === '23503' ||
+    error.code === '23505' ||
+    error.code === '23514' ||
+    error.code === '22P02'
+  )
+    throw new AppError(422, 'invalid_relation', 'Dữ liệu hoặc liên kết không hợp lệ.');
+  if (error.code === '42501')
+    throw new AppError(403, 'permission_denied', 'Bạn chưa có quyền thực hiện thao tác này.');
+  throw new AppError(
+    503,
+    'database_unavailable',
+    'Không thể xử lý dữ liệu. Vui lòng thử lại.',
+    true,
+  );
+}
+export async function mutate(
+  db: SupabaseClient,
+  context: AppContext,
+  action: string,
+  payload: unknown,
+  key: string,
+) {
+  const { data, error } = await db.rpc('crm_mutate', {
+    p_workspace: context.workspaceId,
+    p_actor: context.actorId,
+    p_actor_type: context.actorType,
+    p_key_id: context.keyId ?? null,
+    p_action: action,
+    p_payload: payload,
+    p_idempotency_key: key,
+    p_hash: await requestHash(payload),
+  });
+  databaseError(error);
+  return data;
+}

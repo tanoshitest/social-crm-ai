@@ -1,0 +1,590 @@
+import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import { z } from 'zod';
+import {
+  AppError,
+  requireScope,
+  cursorDecode,
+  cursorEncode,
+  digest,
+  validateCustomFields,
+} from '@crm/domain';
+import { databaseError, mutate } from '@crm/domain/database';
+import { manifests, csvCell } from '@crm/connectors';
+import {
+  caseInput,
+  casePatch,
+  contactInput,
+  signalBatch,
+  draftInput,
+  jobInput,
+  providerInput,
+  activityInput,
+  brandInput,
+  workflowInput,
+  apiKeyInput,
+  workspaceInput,
+  inviteInput,
+  uuid,
+} from '@crm/contracts';
+import { authenticate } from './auth';
+import { requirePlatformAdmin, inviteUser } from './auth-admin';
+import type { Env, Variables } from './env';
+import {
+  createProvider,
+  disableProvider,
+  testProvider,
+  createBotKey,
+  revokeBotKey,
+} from './integrations';
+type C = Context<{ Bindings: Env; Variables: Variables }>;
+async function body<T>(c: C, schema: z.ZodType<T>) {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    throw new AppError(400, 'invalid_json', 'Nội dung JSON không hợp lệ.');
+  }
+  const result = schema.safeParse(raw);
+  if (!result.success)
+    throw new AppError(
+      422,
+      'validation_error',
+      result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+    );
+  return result.data;
+}
+function key(c: C) {
+  const value = c.req.header('Idempotency-Key');
+  if (!value || value.length < 8 || value.length > 200)
+    throw new AppError(422, 'idempotency_required', 'Cần Idempotency-Key từ 8–200 ký tự.');
+  return value;
+}
+async function write(c: C, action: string, payload: unknown) {
+  const machine = c.get('machine');
+  return machine
+    ? machine.mutate(action, payload, key(c))
+    : mutate(c.get('db'), c.get('context'), action, payload, key(c));
+}
+function human(c: C) {
+  if (c.get('context')?.actorType !== 'user')
+    throw new AppError(403, 'permission_denied', 'Thao tác này yêu cầu tài khoản người dùng.');
+  return c.get('db');
+}
+export const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+app.use('*', async (c, next) => {
+  c.set('requestId', crypto.randomUUID());
+  c.header('X-Request-Id', c.get('requestId'));
+  if (c.req.path.startsWith('/api') || c.req.path === '/mcp') {
+    c.header('Cache-Control', 'private, no-store');
+    const origin = c.req.header('Origin');
+    if (origin && origin !== new URL(c.req.url).origin && origin !== c.env.APP_ORIGIN)
+      throw new AppError(403, 'origin_denied', 'Origin không được phép.');
+  }
+  await next();
+});
+app.use(
+  '*',
+  secureHeaders({
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'", 'https://*.supabase.co', 'wss://*.supabase.co'],
+      frameAncestors: ["'none'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+    },
+    crossOriginEmbedderPolicy: false,
+  }),
+);
+app.use(
+  '/api/*',
+  bodyLimit({
+    maxSize: 262144,
+    onError: () => {
+      throw new AppError(413, 'body_too_large', 'Request tối đa 256 KB.');
+    },
+  }),
+);
+app.get('/api/health', (c) =>
+  c.json({
+    status: 'ok',
+    environment: c.env.APP_ENV ?? 'local',
+    sha: c.env.RELEASE_SHA ?? 'local',
+    dependencies: {
+      supabase: c.env.SUPABASE_URL && c.env.SUPABASE_ANON_KEY ? 'configured' : 'not_configured',
+    },
+    release_ready: false,
+  }),
+);
+app.get('/api/version', (c) =>
+  c.json({ sha: c.env.RELEASE_SHA ?? 'local', environment: c.env.APP_ENV ?? 'local' }),
+);
+app.get('/api/config', (c) =>
+  c.json({
+    supabaseUrl: c.env.SUPABASE_URL ?? null,
+    supabaseAnonKey: c.env.SUPABASE_ANON_KEY ?? null,
+    environment: c.env.APP_ENV ?? 'local',
+    releaseReady: false,
+  }),
+);
+app.get('/api/v1/openapi.json', (c) => c.json(openapi));
+app.use('/api/v1/*', authenticate);
+app.use('/api/admin/*', authenticate);
+app.get('/api/v1/workspaces', async (c) => {
+  if (c.get('machine'))
+    throw new AppError(403, 'permission_denied', 'BOT có một workspace cố định.');
+  const { data, error } = await c
+    .get('db')
+    .from('memberships')
+    .select('workspace_id,role,workspaces(*)')
+    .eq('user_id', c.get('userId'))
+    .eq('status', 'active');
+  databaseError(error);
+  return c.json({ data });
+});
+app.get('/api/v1/me', (c) => c.json(c.get('context')));
+app.get('/api/v1/capabilities', (c) =>
+  c.json({
+    scopes: c.get('context').effectiveScopes,
+    connectors: manifests,
+    job_types: ['content.generate', 'crm.create_activity'],
+    mcp: { status: 'UNVERIFIED', enabled: false },
+    automation: { enabled: false, reason: 'P08 runtime chưa được kiểm chứng' },
+    publishing: { enabled: false },
+  }),
+);
+app.get('/api/v1/cases', async (c) => {
+  requireScope(c.get('context'), 'cases:read');
+  const machine = c.get('machine');
+  if (machine) {
+    const { data, error } = await machine.listCases();
+    databaseError(error);
+    return c.json({ data, next_cursor: null });
+  }
+  const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
+  const after = cursorDecode(c.req.query('cursor'));
+  const query = c.req.query('q')?.trim().slice(0, 200);
+  let q = c
+    .get('db')
+    .from('crm_cases')
+    .select('*')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .is('deleted_at', null)
+    .order('id')
+    .limit(limit + 1);
+  if (after) q = q.gt('id', after);
+  if (query) q = q.ilike('title', `%${query.replace(/[%_\\]/g, '\\$&')}%`);
+  if (c.req.query('stage')) q = q.eq('stage_id', uuid.parse(c.req.query('stage')));
+  const { data, error } = await q;
+  databaseError(error);
+  const rows = data ?? [];
+  return c.json({
+    data: rows.slice(0, limit),
+    next_cursor: rows.length > limit ? cursorEncode(rows[limit - 1].id) : null,
+  });
+});
+app.post('/api/v1/cases', async (c) => {
+  requireScope(c.get('context'), 'cases:write');
+  const input = await body(c, caseInput);
+  validateCustomFields(input.case_type, input.custom_fields);
+  return c.json(await write(c, 'case.create', input), 201);
+});
+app.patch('/api/v1/cases/:id', async (c) => {
+  requireScope(c.get('context'), 'cases:write');
+  const input = await body(c, casePatch);
+  const match = c.req.header('If-Match');
+  if (match && match.replaceAll('"', '') !== String(input.version))
+    throw new AppError(409, 'version_conflict', 'If-Match và version không khớp.');
+  return c.json(await write(c, 'case.patch', { ...input, id: uuid.parse(c.req.param('id')) }));
+});
+app.post('/api/v1/signals/batch', async (c) => {
+  requireScope(c.get('context'), 'signals:write');
+  return c.json(await write(c, 'signals.import', await body(c, signalBatch)), 201);
+});
+app.post('/api/v1/signals/:id/convert', async (c) => {
+  requireScope(c.get('context'), 'cases:write');
+  return c.json(
+    await write(c, 'signal.convert', {
+      ...(await body(c, caseInput)),
+      signal_id: uuid.parse(c.req.param('id')),
+    }),
+    201,
+  );
+});
+app.post('/api/v1/content/drafts', async (c) => {
+  requireScope(c.get('context'), 'content:draft');
+  const input = await body(c, draftInput);
+  return c.json(
+    await write(c, 'draft.create', { ...input, checksum: await digest(input.body) }),
+    201,
+  );
+});
+app.patch('/api/v1/content/:id', async (c) => {
+  const input = await body(
+    c,
+    z.object({ body: z.string().min(1).max(30000), version: z.number().int().positive() }).strict(),
+  );
+  return c.json(
+    await write(c, 'draft.edit', {
+      ...input,
+      id: uuid.parse(c.req.param('id')),
+      checksum: await digest(input.body),
+    }),
+  );
+});
+app.post('/api/v1/content/:id/:action', async (c) => {
+  const action = c.req.param('action');
+  if (!['review', 'approve'].includes(action))
+    throw new AppError(404, 'not_found', 'Không tìm thấy thao tác.');
+  return c.json(
+    await write(c, 'draft.' + action, {
+      ...(await body(c, z.object({ version: z.number().int().positive() }).strict())),
+      id: uuid.parse(c.req.param('id')),
+    }),
+  );
+});
+app.post('/api/v1/jobs', async (c) => {
+  requireScope(c.get('context'), 'jobs:create');
+  return c.json(await write(c, 'job.create', await body(c, jobInput)), 202);
+});
+app.get('/api/v1/jobs/:id', async (c) => {
+  requireScope(c.get('context'), 'jobs:read');
+  const id = uuid.parse(c.req.param('id')),
+    machine = c.get('machine');
+  if (machine) return c.json(await machine.getJob(id));
+  const { data, error } = await c
+    .get('db')
+    .from('jobs')
+    .select('id,type,status,attempt,created_at,finished_at,error_code,result')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .eq('actor_id', c.get('context').actorId)
+    .eq('actor_type', 'user')
+    .eq('id', id)
+    .maybeSingle();
+  databaseError(error);
+  if (!data) throw new AppError(404, 'not_found', 'Không tìm thấy job.');
+  return c.json(data);
+});
+app.get('/api/v1/records/:table', async (c) => {
+  const table = c.req.param('table');
+  const allowed = [
+    'crm_cases',
+    'contacts',
+    'pipelines',
+    'stages',
+    'activities',
+    'notes',
+    'source_items',
+    'signals',
+    'content_items',
+    'content_versions',
+    'brand_profiles',
+    'provider_connections',
+    'bot_accounts',
+    'jobs',
+    'schedules',
+    'workflow_versions',
+    'saved_views',
+    'vacancies',
+    'applications',
+    'courses',
+    'cohorts',
+    'learners',
+    'enrollment_details',
+    'opportunity_details',
+    'audit_events',
+    'usage_events',
+    'approvals',
+    'ingestion_runs',
+    'metric_snapshots',
+    'trend_evaluations',
+  ];
+  if (!allowed.includes(table)) throw new AppError(404, 'not_found', 'Không tìm thấy tài nguyên.');
+  const db = human(c);
+  const { data, error } = await db
+    .from(table)
+    .select('*')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  databaseError(error);
+  return c.json({ data });
+});
+app.post('/api/v1/contacts', async (c) => {
+  const db = human(c);
+  requireScope(c.get('context'), 'cases:write');
+  const input = await body(c, contactInput);
+  const { data, error } = await db
+    .from('contacts')
+    .insert({
+      ...input,
+      email: input.email?.trim().toLowerCase() ?? null,
+      workspace_id: c.get('context').workspaceId,
+    })
+    .select()
+    .single();
+  databaseError(error);
+  return c.json(data, 201);
+});
+app.post('/api/v1/activities', async (c) =>
+  c.json(await write(c, 'activity.create', await body(c, activityInput)), 201),
+);
+app.post('/api/v1/notes', async (c) =>
+  c.json(
+    await write(
+      c,
+      'note.create',
+      await body(c, z.object({ case_id: uuid, body: z.string().min(1).max(10000) }).strict()),
+    ),
+    201,
+  ),
+);
+app.post('/api/v1/brands', async (c) =>
+  c.json(await write(c, 'brand.create', await body(c, brandInput)), 201),
+);
+app.post('/api/v1/domain', async (c) =>
+  c.json(
+    await write(
+      c,
+      'domain.create',
+      await body(
+        c,
+        z.discriminatedUnion('kind', [
+          z.object({ kind: z.literal('application'), case_id: uuid, vacancy_id: uuid }).strict(),
+          z
+            .object({
+              kind: z.literal('enrollment'),
+              case_id: uuid,
+              learner_id: uuid,
+              course_id: uuid,
+              cohort_id: uuid.nullable().optional(),
+            })
+            .strict(),
+          z
+            .object({
+              kind: z.literal('opportunity'),
+              case_id: uuid,
+              product: z.string().max(300),
+              value: z.number().nonnegative(),
+              currency: z.string().length(3),
+            })
+            .strict(),
+        ]),
+      ),
+    ),
+    201,
+  ),
+);
+app.post('/api/v1/catalog/:table', async (c) => {
+  const db = human(c);
+  requireScope(c.get('context'), 'cases:write');
+  const table = c.req.param('table');
+  const schemas = {
+    vacancies: z
+      .object({ title: z.string().min(1).max(300), requirements: z.string().max(10000).optional() })
+      .strict(),
+    courses: z.object({ name: z.string().min(1).max(200) }).strict(),
+    learners: z.object({ name: z.string().min(1).max(200), guardian_contact_id: uuid }).strict(),
+    cohorts: z
+      .object({
+        name: z.string().min(1).max(200),
+        course_id: uuid,
+        starts_at: z.iso.datetime().optional(),
+      })
+      .strict(),
+  };
+  if (!(table in schemas)) throw new AppError(404, 'not_found', 'Không tìm thấy tài nguyên.');
+  const input = await body<unknown>(c, schemas[table as keyof typeof schemas]);
+  const { data, error } = await db
+    .from(table)
+    .insert({ ...(input as Record<string, unknown>), workspace_id: c.get('context').workspaceId })
+    .select()
+    .single();
+  databaseError(error);
+  return c.json(data, 201);
+});
+app.post('/api/v1/workflows', async (c) =>
+  c.json(await write(c, 'workflow.create', await body(c, workflowInput)), 201),
+);
+app.post('/api/v1/providers', async (c) => {
+  human(c);
+  return c.json(await createProvider(c.env, c.get('context'), await body(c, providerInput)), 201);
+});
+app.post('/api/v1/providers/:id/test', async (c) => {
+  human(c);
+  return c.json(await testProvider(c.env, c.get('context'), uuid.parse(c.req.param('id'))));
+});
+app.post('/api/v1/providers/:id/disable', async (c) => {
+  human(c);
+  return c.json(await disableProvider(c.env, c.get('context'), uuid.parse(c.req.param('id'))));
+});
+app.post('/api/v1/bot-keys', async (c) => {
+  human(c);
+  requireScope(c.get('context'), 'settings:write');
+  return c.json(await createBotKey(c.env, c.get('context'), await body(c, apiKeyInput)), 201);
+});
+app.post('/api/v1/bot-keys/:id/revoke', async (c) => {
+  human(c);
+  requireScope(c.get('context'), 'settings:write');
+  return c.json(await revokeBotKey(c.env, c.get('context'), uuid.parse(c.req.param('id'))));
+});
+app.get('/api/v1/bot-keys', async (c) => {
+  const { data, error } = await human(c)
+    .from('api_keys')
+    .select('id,workspace_id,prefix,scopes,expires_at,revoked_at,last_used_at,created_at')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .limit(100);
+  databaseError(error);
+  return c.json({ data });
+});
+app.get('/api/v1/export/contacts', async (c) => {
+  requireScope(c.get('context'), 'contacts:export');
+  const { data, error } = await human(c)
+    .from('contacts')
+    .select('name,email,phone')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .is('deleted_at', null)
+    .order('id')
+    .limit(1000);
+  databaseError(error);
+  c.header('Content-Type', 'text/csv; charset=utf-8');
+  c.header('Content-Disposition', 'attachment; filename="contacts.csv"');
+  return c.body(
+    '\uFEFFname,email,phone\r\n' +
+      (data ?? [])
+        .map((row) => [row.name, row.email, row.phone].map(csvCell).join(','))
+        .join('\r\n'),
+  );
+});
+app.use('/api/admin/*', async (c, next) => {
+  if (c.get('machine'))
+    throw new AppError(403, 'permission_denied', 'BOT không có quyền quản trị.');
+  await requirePlatformAdmin(c.get('db'), c.get('userId'), c.get('aal'));
+  await next();
+});
+app.get('/api/admin/workspaces', async (c) => {
+  const { data, error } = await c.get('db').rpc('admin_workspaces');
+  databaseError(error);
+  return c.json({ data });
+});
+app.post('/api/admin/workspaces', async (c) => {
+  const input = await body(c, workspaceInput);
+  const { data, error } = await c
+    .get('db')
+    .rpc('admin_action', { p_action: 'workspace.create', p_payload: input });
+  databaseError(error);
+  return c.json(data, 201);
+});
+app.patch('/api/admin/workspaces/:id', async (c) => {
+  const input = await body(
+    c,
+    z
+      .object({
+        status: z.enum(['active', 'suspended']).optional(),
+        monthly_budget_units: z.number().int().nonnegative().optional(),
+      })
+      .strict(),
+  );
+  const { data, error } = await c.get('db').rpc('admin_action', {
+    p_action: 'workspace.update',
+    p_payload: { ...input, id: uuid.parse(c.req.param('id')) },
+  });
+  databaseError(error);
+  return c.json(data);
+});
+app.post('/api/admin/invites', async (c) =>
+  c.json(await inviteUser(c.env, c.get('userId'), await body(c, inviteInput)), 201),
+);
+app.all('/api/*', () => {
+  throw new AppError(404, 'not_found', 'API không tồn tại.');
+});
+app.all('/mcp', () => {
+  throw new AppError(
+    503,
+    'capability_unavailable',
+    'MCP chưa được bật; cần hoàn tất kiểm chứng P09.',
+  );
+});
+app.all('/.well-known/*', () => {
+  throw new AppError(404, 'not_found', 'Chưa cấu hình discovery.');
+});
+app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+app.onError((error, c) => {
+  const e =
+    error instanceof AppError
+      ? error
+      : error instanceof z.ZodError
+        ? new AppError(422, 'validation_error', 'Dữ liệu đầu vào không hợp lệ.')
+        : new AppError(500, 'internal_error', 'Không thể xử lý yêu cầu.');
+  return c.json(
+    {
+      error: {
+        code: e.code,
+        message: e.message,
+        request_id: c.get('requestId'),
+        retryable: e.retryable,
+      },
+    },
+    e.status as 400,
+  );
+});
+const openapi = {
+  openapi: '3.1.0',
+  info: { title: 'Social CRM AI', version: '0.1.0' },
+  servers: [{ url: '/api/v1' }],
+  security: [{ bearerAuth: [] }],
+  components: {
+    securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } },
+    schemas: {
+      CaseInput: z.toJSONSchema(caseInput),
+      CasePatch: z.toJSONSchema(casePatch),
+      SignalBatch: z.toJSONSchema(signalBatch),
+      DraftInput: z.toJSONSchema(draftInput),
+      JobInput: z.toJSONSchema(jobInput),
+    },
+  },
+  paths: Object.fromEntries(
+    [
+      ['/me', 'get', null],
+      ['/capabilities', 'get', null],
+      ['/cases', 'get', null],
+      ['/cases', 'post', 'CaseInput'],
+      ['/cases/{id}', 'patch', 'CasePatch'],
+      ['/signals/batch', 'post', 'SignalBatch'],
+      ['/content/drafts', 'post', 'DraftInput'],
+      ['/jobs', 'post', 'JobInput'],
+      ['/jobs/{id}', 'get', null],
+    ].map(([path, method, schema]) => [
+      path,
+      {
+        [method!]: {
+          ...(schema
+            ? {
+                requestBody: {
+                  required: true,
+                  content: {
+                    'application/json': { schema: { $ref: '#/components/schemas/' + schema } },
+                  },
+                },
+              }
+            : {}),
+          responses: {
+            '200': { description: 'Success' },
+            '201': { description: 'Created' },
+            '202': { description: 'Accepted' },
+            '401': { description: 'Invalid credential' },
+            '403': { description: 'Permission denied' },
+            '409': { description: 'Conflict' },
+            '422': { description: 'Invalid input' },
+            '429': { description: 'Quota' },
+          },
+        },
+      },
+    ]),
+  ),
+};
+export default app;
