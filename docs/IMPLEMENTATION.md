@@ -29,7 +29,7 @@ Human JWT được xác minh bằng JWKS, issuer, audience, expiry và current m
 | Nguồn | Dữ liệu/endpoint | Quyền | Owner | Trạng thái / evidence |
 |---|---|---|---|---|
 | CSV | `/api/v1/signals/batch` | User + signals:write | Workspace owner | Contract/local test; chưa nhập nguồn thật |
-| BOT | REST v1 | Digest API key, scope, active creator | Workspace owner | Code/contract; live roundtrip chưa chạy |
+| BOT | REST v1 | Digest API key, scope, active creator | Workspace owner | Live staging import/create/read/replay/revoke PASS; job runtime chưa bật |
 | Webhook | Chưa đăng ký public endpoint | Signature provider + replay protection | Chủ nguồn | DISCONNECTED, không giả webhook đã chạy |
 | Meta Pages | Graph Page feed/comments/insights theo endpoint được duyệt | Page token + pages_read_engagement và quyền endpoint | Chủ app Meta chưa chỉ định | DISCONNECTED; không pin Graph version khi chưa test |
 | Meta Lead Ads | Webhook leadgen + retrieve lead | leads_retrieval, Page tasks, Leads Access Manager | Chủ app Meta chưa chỉ định | DISCONNECTED; App Review chưa bắt đầu |
@@ -60,6 +60,6 @@ Workers URL đã deployed: `https://social-crm-ai.tanomorivietnam.workers.dev` v
 
 Kiểm chứng mới nhất: 33 Vitest PASS, 15 desktop E2E PASS, 13 live staging checks PASS. Live staging dùng Supabase Auth/PostgREST thật và Hono Worker Cloudflare: tenant isolation, chống nâng quyền, composite FK, suspend session, BOT import/create/read/replay/revoke, MFA AAL1/AAL2 và tạo workspace qua admin API; recovery một lần và đặt mật khẩu. E2E bổ sung callback invite/recovery, xóa token khỏi URL và lỗi hết hạn. Dữ liệu là synthetic fixtures được ghi rõ; workspace fixture được suspend và user fixture bị ban sau test. Không diễn giải thành nguồn social thật hoặc pilot khách hàng.
 
-Migrations 001–010 đã áp dụng staging và production qua GitHub Actions. Public signup đã tắt, exact redirect allowlist đã cấu hình. Generated types được lấy từ public schema staging. Super admin production `tanomorivietnam@gmail.com` đã bootstrap với audit, chưa có password mặc định, chưa gửi email; kích hoạt và MFA của tài khoản này còn chờ.
+Migrations 001–010 đã áp dụng staging và production qua GitHub Actions; 011 đã verified trên staging. Public signup đã tắt, exact redirect allowlist đã cấu hình. Generated types được lấy từ public schema staging. Super admin production `tanomorivietnam@gmail.com` đã kích hoạt; Auth user detail xác nhận email confirmed và TOTP factor verified sau khi user tự hoàn tất MFA. Không có password mặc định hoặc OTP lưu trong source.
 
-Chưa đạt: source/provider live gate, job/queue runtime, MCP client, scheduler offline, restore drill và pilot. BOT REST roundtrip có bằng chứng nhưng chưa đóng toàn bộ P05. Tài khoản super admin thật còn cần user tự đặt mật khẩu và enroll MFA.
+Chưa đạt: source/provider live gate, SMTP delivery, job/queue runtime, MCP client, scheduler offline, restore drill và pilot. BOT REST roundtrip có bằng chứng nhưng chưa đóng toàn bộ P05. User chọn CRM-first vì chưa có AI key. Quản trị staging đã đạt 14 live checks; CRM workbench/migration 012 đang kiểm chứng trước deploy.

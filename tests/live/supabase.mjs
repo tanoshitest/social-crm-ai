@@ -48,6 +48,270 @@ async function test(name, fn) {
   passed++;
   console.log('PASS ' + name);
 }
+async function app(path, token, workspace, { method = 'GET', body, key = randomUUID() } = {}) {
+  const response = await fetch(origin + '/api' + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+      ...(workspace ? { 'X-Workspace-Id': workspace } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const result = await response.json();
+  return { status: response.status, data: result };
+}
+async function verifyCrm(adminToken, adminUser, viewer, viewerToken) {
+  for (const pack of ['sales', 'recruitment', 'education'])
+    await test(
+      'live ' + pack + ' CRM relations, version conflicts, filters, bulk and follow-up',
+      async () => {
+        const created = await app('/admin/workspaces', adminToken, null, {
+          method: 'POST',
+          body: {
+            name: 'CRM ' + pack + ' fixture ' + runId,
+            pack_key: pack,
+            timezone: 'Asia/Ho_Chi_Minh',
+            self_member: true,
+          },
+        });
+        assert.equal(created.status, 201);
+        const w = created.data.id;
+        fixtures.push(w);
+        async function send(path, body, method = 'POST', key) {
+          const result = await app(path, adminToken, w, { method, body, key });
+          assert.ok(
+            result.status < 300,
+            'CRM operation failed ' +
+              path +
+              ' (' +
+              result.status +
+              '): ' +
+              (result.data.error?.code ?? 'unknown'),
+          );
+          return result.data;
+        }
+        const stages = (await app('/v1/records/stages', adminToken, w)).data.data.sort(
+          (a, b) => a.position - b.position,
+        );
+        const contact = await send('/v1/contacts', { name: 'CRM fixture ' + runId });
+        const editedContact = await send(
+          '/v1/contacts/' + contact.id,
+          { name: 'CRM fixture updated', version: contact.version },
+          'PATCH',
+        );
+        assert.equal(editedContact.version, 2);
+        const contactConflict = await app('/v1/contacts/' + contact.id, adminToken, w, {
+          method: 'PATCH',
+          body: { name: 'Stale', version: 1 },
+        });
+        assert.equal(contactConflict.status, 409);
+        const records = [];
+        for (let index = 0; index < 2; index++)
+          records.push(
+            await send('/v1/cases', {
+              title: 'CRM ' + pack + ' ' + index,
+              case_type: pack,
+              contact_id: contact.id,
+              pipeline_id: stages[0].pipeline_id,
+              stage_id: stages[0].id,
+              owner_id: adminUser.id,
+              tags: ['fixture'],
+              custom_fields: {},
+            }),
+          );
+        if (pack === 'sales')
+          for (const record of records)
+            await send('/v1/domain', {
+              kind: 'opportunity',
+              case_id: record.id,
+              product: 'Fixture service',
+              value: 100,
+              currency: 'VND',
+            });
+        if (pack === 'recruitment') {
+          const missing = await app('/v1/cases/' + records[0].id, adminToken, w, {
+            method: 'PATCH',
+            body: { version: 1, stage_id: stages[2].id },
+          });
+          assert.equal(missing.status, 422);
+          for (const [index, record] of records.entries()) {
+            const vacancy = await send('/v1/catalog/vacancies', {
+              title: 'Fixture position ' + index,
+            });
+            await send('/v1/domain', {
+              kind: 'application',
+              case_id: record.id,
+              vacancy_id: vacancy.id,
+            });
+          }
+        }
+        if (pack === 'education') {
+          const course = await send('/v1/catalog/courses', { name: 'Fixture course' });
+          for (const [index, record] of records.entries()) {
+            const learner = await send('/v1/catalog/learners', {
+              name: 'Fixture learner ' + index,
+              guardian_contact_id: contact.id,
+            });
+            await send('/v1/domain', {
+              kind: 'enrollment',
+              case_id: record.id,
+              learner_id: learner.id,
+              course_id: course.id,
+              cohort_id: null,
+            });
+          }
+          const wrongGuardian = await app('/v1/cases/' + records[0].id, adminToken, w, {
+            method: 'PATCH',
+            body: { version: 1, contact_id: null },
+          });
+          assert.equal(wrongGuardian.status, 422);
+        }
+        const changed = await send(
+          '/v1/cases/' + records[0].id,
+          { version: 1, title: 'CRM changed', stage_id: stages[1].id },
+          'PATCH',
+        );
+        assert.equal(changed.version, 2);
+        const firstPage = await app('/v1/cases?sort=title&limit=1', adminToken, w);
+        assert.equal(firstPage.status, 200);
+        assert.ok(firstPage.data.next_cursor);
+        const secondPage = await app(
+          '/v1/cases?sort=title&limit=1&cursor=' + encodeURIComponent(firstPage.data.next_cursor),
+          adminToken,
+          w,
+        );
+        assert.equal(secondPage.status, 200);
+        assert.notEqual(firstPage.data.data[0].id, secondPage.data.data[0].id);
+        const contactSearch = await app('/v1/contacts?q=fixture%20updated', adminToken, w);
+        assert.equal(contactSearch.data.data[0].id, contact.id);
+        const stale = await app('/v1/cases/bulk', adminToken, w, {
+          method: 'POST',
+          body: {
+            records: records.map((x) => ({ id: x.id, version: 1 })),
+            changes: { tags: ['should-rollback'] },
+          },
+        });
+        assert.equal(stale.status, 409);
+        const before = (await app('/v1/cases', adminToken, w)).data.data;
+        assert.ok(before.every((x) => x.tags[0] === 'fixture'));
+        const bulkBody = {
+          records: before.map((x) => ({ id: x.id, version: x.version })),
+          changes: { tags: ['priority'], owner_id: adminUser.id },
+        };
+        const bulkKey = 'bulk-' + runId + '-' + pack;
+        const bulk = await send('/v1/cases/bulk', bulkBody, 'POST', bulkKey);
+        assert.equal(bulk.data.length, 2);
+        const replay = await send('/v1/cases/bulk', bulkBody, 'POST', bulkKey);
+        assert.deepEqual(replay, bulk);
+        const filtered = await app(
+          '/v1/cases?tag=priority&owner=' + adminUser.id + '&outcome=open',
+          adminToken,
+          w,
+        );
+        assert.equal(filtered.data.data.length, 2);
+        const view = await send('/v1/saved-views', {
+          name: 'Fixture priority',
+          filters: {
+            q: '',
+            stage: '',
+            owner: adminUser.id,
+            tag: 'priority',
+            outcome: 'open',
+            view: 'list',
+            group: 'owner',
+          },
+        });
+        await app('/admin/workspaces/' + w + '/members', adminToken, null, {
+          method: 'PUT',
+          body: { user_id: viewer.id, role: 'viewer' },
+        });
+        assert.equal((await app('/v1/records/saved_views', viewerToken, w)).data.data.length, 0);
+        const denied = await app('/v1/cases/bulk', viewerToken, w, {
+          method: 'POST',
+          body: bulkBody,
+        });
+        assert.equal(denied.status, 403);
+        const forbiddenExport = await fetch(origin + '/api/v1/export/contacts', {
+          headers: { Authorization: 'Bearer ' + viewerToken, 'X-Workspace-Id': w },
+        });
+        assert.equal(forbiddenExport.status, 403);
+        const exported = await fetch(origin + '/api/v1/export/contacts', {
+          headers: { Authorization: 'Bearer ' + adminToken, 'X-Workspace-Id': w },
+        });
+        assert.equal(exported.status, 200);
+        assert.match(exported.headers.get('content-type'), /text\/csv/);
+        assert.ok((await exported.text()).includes('CRM fixture updated'));
+        const task = await send('/v1/activities', {
+          case_id: records[0].id,
+          title: 'Fixture follow-up',
+          due_at: '2026-12-01T02:30:00Z',
+          assigned_to: adminUser.id,
+        });
+        await send('/v1/activities/' + task.id, { completed: true }, 'PATCH');
+        await send('/v1/notes', { case_id: records[0].id, body: 'Fixture note' });
+        const detail = await app('/v1/cases/' + records[0].id, adminToken, w);
+        assert.equal(detail.status, 200);
+        assert.equal(detail.data.notes.length, 1);
+        assert.ok(detail.data.activities[0].completed_at);
+        assert.equal(detail.data.stage_history.length, 1);
+        assert.equal(detail.data.contact.name, 'CRM fixture updated');
+        const relation =
+          pack === 'sales'
+            ? 'opportunity_details'
+            : pack === 'recruitment'
+              ? 'applications'
+              : 'enrollment_details';
+        assert.equal(detail.data[relation].length, 1);
+        await send('/v1/saved-views/' + view.id, undefined, 'DELETE');
+        if (pack === 'sales')
+          await test('live CSV provenance and repeat-safe signal conversion into CRM', async () => {
+            await send('/v1/signals/batch', {
+              items: [
+                {
+                  connector_key: 'csv',
+                  external_namespace: 'csv-fixture-' + runId,
+                  external_id: 'csv-1',
+                  text: 'Synthetic CSV need',
+                  observed_at: new Date().toISOString(),
+                },
+              ],
+            });
+            const signals = (await app('/v1/records/signals', adminToken, w)).data.data;
+            const input = {
+              title: 'Converted CSV fixture',
+              case_type: pack,
+              contact_id: contact.id,
+              pipeline_id: stages[0].pipeline_id,
+              stage_id: stages[0].id,
+            };
+            const converted = await send('/v1/signals/' + signals[0].id + '/convert', input);
+            const repeated = await send('/v1/signals/' + signals[0].id + '/convert', input);
+            assert.equal(converted.id, repeated.id);
+            const source = (await app('/v1/records/source_items', adminToken, w)).data.data[0];
+            assert.equal(source.connector_key, 'csv');
+            assert.equal(source.verification_status, 'declared');
+            const rejected = await call('/rest/v1/rpc/crm_mutate', {
+              token: adminToken,
+              method: 'POST',
+              body: {
+                p_workspace: w,
+                p_actor: adminUser.id,
+                p_actor_type: 'user',
+                p_key_id: null,
+                p_action: 'case.patch',
+                p_payload: { id: converted.id, title: 'Unversioned edit' },
+                p_idempotency_key: 'missing-version-' + runId,
+                p_hash: 'a'.repeat(64),
+              },
+            });
+            assert.ok(rejected.status >= 400);
+            assert.equal(rejected.data.message, 'version_required');
+          });
+      },
+    );
+}
 try {
   for (const suffix of ['a', 'b', 'viewer']) {
     const u = ok(
@@ -488,6 +752,7 @@ try {
       assert.ok(final.audit.some((e) => e.action === 'admin.invitation.complete'));
       assert.ok(final.audit.some((e) => e.action === 'admin.membership.update'));
       assert.ok(!JSON.stringify(final).includes('token_hash'));
+      await verifyCrm(verified.access_token, users[1], users[2], activated.access_token);
     });
   });
   console.log(

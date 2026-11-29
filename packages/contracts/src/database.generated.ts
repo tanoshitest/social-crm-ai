@@ -72,6 +72,59 @@ export type Database = {
           },
         ]
       }
+      admin_invitations: {
+        Row: {
+          created_at: string
+          created_by: string
+          delivery: string
+          email: string
+          error_code: string | null
+          id: string
+          request_key: string
+          role: string
+          status: string
+          target_user_id: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          delivery: string
+          email: string
+          error_code?: string | null
+          id?: string
+          request_key: string
+          role: string
+          status?: string
+          target_user_id?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          delivery?: string
+          email?: string
+          error_code?: string | null
+          id?: string
+          request_key?: string
+          role?: string
+          status?: string
+          target_user_id?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_invitations_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       api_keys: {
         Row: {
           bot_account_id: string
@@ -2500,6 +2553,32 @@ export type Database = {
     Functions: {
       admin_action: {
         Args: { p_action: string; p_payload: Json }
+        Returns: Json
+      }
+      admin_activation_audit: {
+        Args: { p_user_id: string; p_workspace: string }
+        Returns: string
+      }
+      admin_create_workspace: { Args: { p_payload: Json }; Returns: Json }
+      admin_invitation_begin: {
+        Args: { p_key: string; p_payload: Json; p_workspace: string }
+        Returns: Json
+      }
+      admin_invitation_fail: {
+        Args: { p_code: string; p_id: string }
+        Returns: undefined
+      }
+      admin_invitation_finish: {
+        Args: { p_id: string; p_status: string; p_user_id: string }
+        Returns: Json
+      }
+      admin_set_membership: {
+        Args: { p_payload: Json; p_workspace: string }
+        Returns: Json
+      }
+      admin_workspace_detail: { Args: { p_workspace: string }; Returns: Json }
+      admin_workspace_limits: {
+        Args: { p_payload: Json; p_workspace: string }
         Returns: Json
       }
       admin_workspaces: {

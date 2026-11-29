@@ -17,7 +17,7 @@
 | Commit đã kiểm chứng gần nhất | f7d950d4fc4418d1d9ad844e57e79bdfbb829778 — CI/dry-run/migrate/deploy/smoke hai môi trường PASS |
 | Phase hiện tại | P02; P01 VERIFIED, các live gate P00 vẫn BLOCKED |
 | Task tiếp theo | Hoàn thiện P02 quản trị và P03 CRM theo yêu cầu CRM trước; AI/source live gate tiếp tục chờ |
-| Task đang thực hiện | P02-T05/T06: quản trị workspace, thành viên, hạn mức, lời mời thủ công và audit; kiểm thử trước staging |
+| Task đang thực hiện | P03-T02/T03/T06: form CRM, bulk/filter/saved views, quan hệ ngành và follow-up; P02 staging đã kiểm chứng |
 | Task đã kiểm chứng gần nhất | P02-T04: signature/issuer/audience/expiry + live membership/tenant/suspend PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
@@ -1932,3 +1932,16 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Migration 011: human RPC kiểm tra platform role + AAL2, quản trị thành viên/hạn mức, optional self membership khi tạo workspace; invitation state/idempotency/reconciliation; audit cùng transaction. Link/token không lưu database hoặc audit.
 - UI quản trị chỉ query danh sách sau AAL2, giữ workspace quản trị khi admin có membership thật; có form thành viên, quota/status, lịch sử và link kích hoạt thủ công một lần. Email SMTP chưa kiểm chứng.
 - Local: lint/typecheck PASS; Vitest 37 PASS (16 PostgreSQL/PGlite); admin browser tests 2 PASS ở 1366px; build PASS. Chờ full browser CI, remote migration và live provisioning trước khi tick task.
+
+### 29/11/2026 — P02 staging verified; CRM-first
+- aa5e357: CI 46250491365 và Deploy staging 46250661793 PASS, /api/version trả đúng source SHA. Local browser suite 21/21 PASS ở 1366/1440/1920.
+- Live Cloudflare + Supabase staging: 14 checks PASS, gồm MFA AAL2 admin, tạo workspace với explicit owner membership, mời thủ công không gửi email, token chỉ ở fragment và dùng một lần, replay không trả lại link, sửa role/quota và suspend chặn phiên đang còn hạn. Audit không chứa token. Fixture users ban/workspaces suspend sau test.
+- P02 SMTP email delivery vẫn NOT_RUN, không đóng toàn phase. P03 CRM đang bổ sung form, phân công, nhãn/kết quả, bulk atomic có version, personal saved views, activity complete/reopen và quan hệ học viên/ứng tuyển/cơ hội. AI runtime vẫn tắt theo yêu cầu CRM-first.
+
+### 29/11/2026 — P03 CRM workbench, trước staging
+- Migration 012 bổ sung active assignee checks, contact version/identity immutability, guardian relation guard, activity complete/reopen, atomic bulk with replay/version checks, keyset search/filter/sort và export audit. Mutation core chuyển private, public RPC buộc version ở các thao tác nhạy cảm; không sửa migration đã áp dụng.
+- CasePatch bỏ default ngầm trên PATCH: đổi giai đoạn không còn xóa tags/custom_fields. Regression test xác nhận payload thiếu trường giữ nguyên dữ liệu; explicit []/{} vẫn được chấp nhận.
+- UI: form có owner/tags/custom fields/outcome/reason; domain relations ba ngành; công việc theo timezone; notes/stage history; list/kanban/filter/group/saved view/bulk; contacts sửa có version và tìm/phân trang; CSV hiển thị mọi dòng, tải báo cáo và signal → case.
+- Local lint/typecheck và 50 Vitest PASS. Full E2E đạt 39/42, ba lỗi là cùng một nhãn báo cáo CSV bị sai encoding khi ghi file; đã sửa UTF-8 và kiểm thử lại riêng CSV 1366 PASS. Chạy lại full desktop suite trước release; chưa tick phase/gate bằng kết quả chưa chạy.
+- Hướng dẫn người dùng: docs/CRM_GUIDE.md. Giới hạn trực tiếp 50 hồ sơ/trang, bulk 50, CSV 100 dòng/256KB, export 1.000; vượt export bị từ chối rõ, không cắt dữ liệu âm thầm. AI/job/automation/MCP/Meta giữ trạng thái chưa bật.
+- Kiểm chứng lại sau sửa encoding: full Playwright 42/42 PASS ở 1366/1440/1920, build PASS. Đã xem ảnh quản trị và record form ba ngành. Chuẩn bị đẩy develop để CI/migrate/deploy staging; generated types 012 sẽ lấy từ staging sau khi migration áp dụng.

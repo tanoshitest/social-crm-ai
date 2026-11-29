@@ -45,11 +45,14 @@ import {
 } from 'lucide-react';
 import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, Modal } from '@crm/ui';
 import { industryPacks, scopes } from '@crm/contracts';
-import { previewCsv } from '@crm/connectors';
+import { previewCsv, csvCell } from '@crm/connectors';
 import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
 import { PasswordActivation } from './security';
 import { AdminConsole } from './admin';
+import { CaseRecordForm, ContactRecordForm, useTeam, fieldLabels } from './crm-record';
+import { CaseWorkbenchTools, type CaseFilters } from './crm-tools';
+import { outcomeLabels } from './crm-record';
 type Workspace = { id: string; name: string; pack_key: string; timezone: string; role: string };
 type Runtime = {
   demo: boolean;
@@ -804,27 +807,57 @@ function Crm() {
   const runtime = useRuntime(),
     client = useQueryClient(),
     stages = useRows('stages'),
-    contacts = useRows('contacts');
+    contacts = useRows('contacts'),
+    team = useTeam(runtime);
   const params = new URLSearchParams(location.search);
   const [search, setSearch] = useState(params.get('q') ?? ''),
     [stage, setStage] = useState(params.get('stage') ?? ''),
     [view, setView] = useState(params.get('view') ?? 'kanban'),
+    [owner, setOwner] = useState(params.get('owner') ?? ''),
+    [tag, setTag] = useState(params.get('tag') ?? ''),
+    [outcome, setOutcome] = useState(params.get('outcome') ?? ''),
+    [group, setGroup] = useState(params.get('group') ?? 'none'),
+    [sort, setSort] = useState(params.get('sort') ?? 'id'),
+    [selection, setSelection] = useState<string[]>([]),
+    [initialStage, setInitialStage] = useState<string | undefined>(),
     [cursor, setCursor] = useState(''),
     [create, setCreate] = useState(false),
     [selected, setSelected] = useState<Row | null>(null);
   const cases = useQuery({
-    queryKey: ['cases', runtime.workspace.id, search, stage, cursor, runtime.demo],
+    queryKey: [
+      'cases',
+      runtime.workspace.id,
+      search,
+      stage,
+      owner,
+      tag,
+      outcome,
+      cursor,
+      runtime.demo,
+      sort,
+    ],
     queryFn: async () => {
       if (runtime.demo) {
         const data = demoRows('crm_cases', runtime.workspace.pack_key).filter(
           (c) =>
             text(c, 'title').toLowerCase().includes(search.toLowerCase()) &&
-            (!stage || c.stage_id === stage),
+            (!stage || c.stage_id === stage) &&
+            (!owner || (owner === 'unassigned' ? !c.owner_id : c.owner_id === owner)) &&
+            (!tag || (Array.isArray(c.tags) && c.tags.includes(tag))) &&
+            (!outcome || (outcome === 'open' ? !c.outcome : c.outcome === outcome)),
         );
+        if (sort === 'title')
+          data.sort((a, b) => text(a, 'title').localeCompare(text(b, 'title'), 'vi'));
+        if (sort === 'updated_at')
+          data.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
         return { data, next_cursor: null as string | null };
       }
       const query = new URLSearchParams({
         q: search,
+        sort,
+        ...(owner ? { owner } : {}),
+        ...(tag ? { tag } : {}),
+        ...(outcome ? { outcome } : {}),
         ...(stage ? { stage } : {}),
         ...(cursor ? { cursor } : {}),
       });
@@ -835,11 +868,54 @@ function Crm() {
     const p = new URLSearchParams();
     if (search) p.set('q', search);
     if (stage) p.set('stage', stage);
+    if (owner) p.set('owner', owner);
+    if (tag) p.set('tag', tag);
+    if (outcome) p.set('outcome', outcome);
+    if (group !== 'none') p.set('group', group);
+    if (sort !== 'id') p.set('sort', sort);
     p.set('view', view);
     history.replaceState({}, '', location.pathname + '?' + p);
-  }, [search, stage, view]);
+  }, [search, stage, owner, tag, outcome, group, view, sort]);
+  const filters: CaseFilters = { q: search, stage, owner, tag, outcome, group, view, sort };
+  function changeFilters(value: CaseFilters) {
+    setSearch(value.q);
+    setStage(value.stage);
+    setOwner(value.owner);
+    setTag(value.tag);
+    setOutcome(value.outcome);
+    setGroup(value.group);
+    setSort(value.sort);
+    setView(value.view);
+    setCursor('');
+    setSelection([]);
+  }
   const ordered = [...(stages.data ?? [])].sort((a, b) => Number(a.position) - Number(b.position));
   const columns: ColumnDef<Row, unknown>[] = [
+    ...(!runtime.demo && runtime.workspace.role !== 'viewer'
+      ? [
+          {
+            id: 'select',
+            header: 'Chọn',
+            enableSorting: false,
+            cell: (i: { row: { original: Row } }) => (
+              <input
+                type="checkbox"
+                aria-label={'Chọn ' + text(i.row.original, 'title')}
+                checked={selection.includes(i.row.original.id)}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                onChange={(e) =>
+                  setSelection(
+                    e.target.checked
+                      ? [...selection, i.row.original.id]
+                      : selection.filter((id) => id !== i.row.original.id),
+                  )
+                }
+              />
+            ),
+          },
+        ]
+      : []),
     {
       accessorKey: 'title',
       header: 'Hồ sơ',
@@ -864,6 +940,20 @@ function Crm() {
           {String(stages.data?.find((s) => s.id === i.getValue())?.name ?? '—')}
         </Badge>
       ),
+    },
+    {
+      accessorKey: 'owner_id',
+      header: 'Phụ trách',
+      cell: (i) =>
+        String(
+          team.data?.find((m) => m.user_id === i.getValue())?.email ??
+            (i.getValue() ? 'Thành viên không còn hoạt động' : 'Chưa phân công'),
+        ),
+    },
+    {
+      accessorKey: 'outcome',
+      header: 'Kết quả',
+      cell: (i) => outcomeLabels[String(i.getValue())] ?? 'Đang xử lý',
     },
     {
       accessorKey: 'updated_at',
@@ -895,7 +985,10 @@ function Crm() {
         description="Từ nhu cầu đầu tiên đến kết quả. Mọi bước đều có lịch sử."
         actions={
           <Button
-            onClick={() => setCreate(true)}
+            onClick={() => {
+              setInitialStage(undefined);
+              setCreate(true);
+            }}
             disabled={runtime.demo || runtime.workspace.role === 'viewer'}
           >
             <Plus size={17} /> Tạo hồ sơ
@@ -913,6 +1006,7 @@ function Crm() {
               onChange={(e) => {
                 setSearch(e.target.value);
                 setCursor('');
+                setSelection([]);
               }}
             />
           </div>
@@ -924,6 +1018,7 @@ function Crm() {
               onChange={(e) => {
                 setStage(e.target.value);
                 setCursor('');
+                setSelection([]);
               }}
             >
               <option value="">Tất cả giai đoạn</option>
@@ -955,6 +1050,14 @@ function Crm() {
             </button>
           </div>
         </div>
+        <CaseWorkbenchTools
+          runtime={runtime}
+          filters={filters}
+          onChange={changeFilters}
+          rows={cases.data?.data ?? []}
+          selected={selection}
+          onSelected={setSelection}
+        />
         <RecordState query={cases}>
           {!cases.data?.data.length ? (
             <EmptyState
@@ -962,7 +1065,56 @@ function Crm() {
               description="Thử thay đổi bộ lọc hoặc tạo hồ sơ mới."
             />
           ) : view === 'list' ? (
-            <DataTable data={cases.data.data} columns={columns} onRowClick={setSelected} />
+            group === 'none' ? (
+              <DataTable
+                enableSorting={false}
+                data={cases.data.data}
+                columns={columns}
+                onRowClick={setSelected}
+              />
+            ) : (
+              [
+                ...new Set(
+                  cases.data.data.map((row) =>
+                    String(
+                      group === 'stage'
+                        ? row.stage_id
+                        : group === 'owner'
+                          ? (row.owner_id ?? '')
+                          : (row.outcome ?? ''),
+                    ),
+                  ),
+                ),
+              ].map((key) => (
+                <section className="crm-group" key={key}>
+                  <h2>
+                    {group === 'stage'
+                      ? String(stages.data?.find((s) => s.id === key)?.name ?? 'Giai đoạn khác')
+                      : group === 'owner'
+                        ? String(
+                            team.data?.find((m) => m.user_id === key)?.email ??
+                              (key ? 'Thành viên không còn hoạt động' : 'Chưa phân công'),
+                          )
+                        : (outcomeLabels[key] ?? 'Đang xử lý')}
+                  </h2>
+                  <DataTable
+                    data={cases.data.data.filter(
+                      (row) =>
+                        String(
+                          group === 'stage'
+                            ? row.stage_id
+                            : group === 'owner'
+                              ? (row.owner_id ?? '')
+                              : (row.outcome ?? ''),
+                        ) === key,
+                    )}
+                    enableSorting={false}
+                    columns={columns}
+                    onRowClick={setSelected}
+                  />
+                </section>
+              ))
+            )
           ) : (
             <div className="kanban-board">
               {ordered
@@ -976,8 +1128,11 @@ function Crm() {
                         <span>{records.length}</span>
                         <button
                           aria-label={`Thêm hồ sơ ${text(s, 'name')}`}
-                          disabled={runtime.demo}
-                          onClick={() => setCreate(true)}
+                          disabled={runtime.demo || runtime.workspace.role === 'viewer'}
+                          onClick={() => {
+                            setInitialStage(s.id);
+                            setCreate(true);
+                          }}
                         >
                           <Plus size={15} />
                         </button>
@@ -1021,7 +1176,12 @@ function Crm() {
                                 <span className="small-avatar">
                                   {text(record, 'title').slice(0, 1)}
                                 </span>{' '}
-                                Chưa phân công
+                                {String(
+                                  team.data?.find((m) => m.user_id === record.owner_id)?.email ??
+                                    (record.owner_id
+                                      ? 'Thành viên không còn hoạt động'
+                                      : 'Chưa phân công'),
+                                )}
                               </span>
                               <select
                                 aria-label={'Giai đoạn của ' + text(record, 'title')}
@@ -1047,152 +1207,64 @@ function Crm() {
           )}
         </RecordState>
         <div className="pagination">
-          <span>Danh sách phân trang · tối đa 50 hồ sơ/trang</span>
-          <Button variant="outline" size="sm" disabled={!cursor} onClick={() => setCursor('')}>
+          <span>Danh sách phân trang · nhóm và chọn trong tối đa 50 hồ sơ/trang</span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!cursor}
+            onClick={() => {
+              setCursor('');
+              setSelection([]);
+            }}
+          >
             Trang đầu
           </Button>
           <Button
             variant="outline"
             size="sm"
             disabled={!cases.data?.next_cursor}
-            onClick={() => setCursor(cases.data!.next_cursor!)}
+            onClick={() => {
+              setCursor(cases.data!.next_cursor!);
+              setSelection([]);
+            }}
           >
             Trang tiếp
           </Button>
         </div>
       </div>
-      <CreateDialog kind="case" open={create} onOpenChange={setCreate} />
-      {selected && <CaseDetail record={selected} onClose={() => setSelected(null)} />}
+      <CreateDialog
+        kind="case"
+        open={create}
+        onOpenChange={setCreate}
+        initialStage={initialStage}
+      />
+      {selected && (
+        <CaseRecordForm runtime={runtime} record={selected} onClose={() => setSelected(null)} />
+      )}
     </>
-  );
-}
-function CaseDetail({ record, onClose }: { record: Row; onClose: () => void }) {
-  const r = useRuntime(),
-    notes = useRows('notes'),
-    activities = useRows('activities'),
-    stages = useRows('stages'),
-    [message, setMessage] = useState(''),
-    client = useQueryClient();
-  async function note(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    try {
-      await api('/v1/notes', { ...r, method: 'POST', data: { case_id: record.id, body: message } });
-      setMessage('');
-      await client.invalidateQueries({ queryKey: ['records', r.workspace.id, 'notes'] });
-    } catch (e) {
-      r.notify((e as Error).message);
-    }
-  }
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={text(record, 'title')}
-      description="Thông tin hồ sơ và lịch sử chăm sóc."
-    >
-      <div className="record-statusbar">
-        {stages.data
-          ?.sort((a, b) => Number(a.position) - Number(b.position))
-          .map((s) => (
-            <span key={s.id} className={s.id === record.stage_id ? 'current' : ''}>
-              {text(s, 'name')}
-            </span>
-          ))}
-      </div>
-      <div className="detail-grid">
-        <div>
-          <h3>Thông tin chung</h3>
-          <dl>
-            <dt>Phiên bản</dt>
-            <dd>{text(record, 'version')}</dd>
-            <dt>Ngày tạo</dt>
-            <dd>{date(record.created_at, r.workspace.timezone)}</dd>
-            <dt>Kết quả</dt>
-            <dd>{text(record, 'outcome', 'Đang xử lý')}</dd>
-          </dl>
-          <h3>Công việc</h3>
-          {activities.data
-            ?.filter((a) => a.case_id === record.id)
-            .map((a) => (
-              <p key={a.id}>
-                {text(a, 'title')} · {date(a.due_at, r.workspace.timezone)}
-              </p>
-            ))}
-          <CreateInlineActivity caseId={record.id} />
-        </div>
-        <div className="timeline">
-          <h3>Trao đổi & ghi chú</h3>
-          {notes.data
-            ?.filter((n) => n.case_id === record.id)
-            .map((n) => (
-              <div className="timeline-note" key={n.id}>
-                <small>{date(n.created_at, r.workspace.timezone)}</small>
-                <p>{text(n, 'body')}</p>
-              </div>
-            ))}
-          <form onSubmit={note}>
-            <textarea
-              aria-label="Ghi chú"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="Ghi lại trao đổi với khách hàng…"
-              required
-              maxLength={10000}
-              disabled={r.demo}
-            />
-            <Button size="sm" disabled={r.demo || r.workspace.role === 'viewer'}>
-              Lưu ghi chú
-            </Button>
-          </form>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-function CreateInlineActivity({ caseId }: { caseId: string }) {
-  const r = useRuntime(),
-    client = useQueryClient();
-  return (
-    <form
-      className="inline-form"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const form = e.currentTarget;
-        const d = new FormData(form);
-        try {
-          await api('/v1/activities', {
-            ...r,
-            method: 'POST',
-            data: {
-              case_id: caseId,
-              title: d.get('title'),
-              due_at: new Date(String(d.get('due_at'))).toISOString(),
-            },
-          });
-          await client.invalidateQueries();
-          form.reset();
-        } catch (error) {
-          r.notify((error as Error).message);
-        }
-      }}
-    >
-      <Field label="Nhắc việc">
-        <input name="title" placeholder="Việc cần làm" required disabled={r.demo} />
-      </Field>
-      <Field label="Hạn xử lý">
-        <input name="due_at" type="datetime-local" required disabled={r.demo} />
-      </Field>
-      <Button variant="outline" size="sm" disabled={r.demo || r.workspace.role === 'viewer'}>
-        <Plus size={14} /> Thêm việc
-      </Button>
-    </form>
   );
 }
 function Contacts() {
   const r = useRuntime(),
-    rows = useRows('contacts'),
     [create, setCreate] = useState(false),
-    [search, setSearch] = useState('');
+    [search, setSearch] = useState(''),
+    [cursor, setCursor] = useState(''),
+    [selected, setSelected] = useState<Row | null>(null);
+  const rows = useQuery({
+    queryKey: ['records', r.workspace.id, 'contacts', r.demo, search, cursor],
+    queryFn: async () =>
+      r.demo
+        ? {
+            data: demoRows('contacts', r.workspace.pack_key).filter((c) =>
+              text(c, 'name').toLowerCase().includes(search.toLowerCase()),
+            ),
+            next_cursor: null,
+          }
+        : api<{ data: Row[]; next_cursor: string | null }>(
+            '/v1/contacts?' + new URLSearchParams({ q: search, ...(cursor ? { cursor } : {}) }),
+            r,
+          ),
+  });
   async function download() {
     try {
       const response = await fetch('/api/v1/export/contacts', {
@@ -1201,7 +1273,10 @@ function Contacts() {
           'X-Workspace-Id': r.workspace.id,
         },
       });
-      if (!response.ok) throw new Error('Bạn chưa được cấp quyền export.');
+      if (!response.ok) {
+        const result = (await response.json()) as { error?: { message?: string } };
+        throw new Error(result.error?.message ?? 'Không thể export. Hãy thử lại.');
+      }
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
@@ -1225,7 +1300,7 @@ function Contacts() {
               disabled={r.demo || !['owner', 'admin'].includes(r.workspace.role)}
               onClick={() => void download()}
             >
-              <Download size={16} /> Export
+              <Download size={16} /> Export (tối đa 1.000)
             </Button>
             <Button
               onClick={() => setCreate(true)}
@@ -1243,17 +1318,19 @@ function Contacts() {
             <input
               aria-label="Tìm liên hệ"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm trong 100 liên hệ gần nhất…"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCursor('');
+              }}
+              placeholder="Tìm người liên hệ theo tên…"
             />
           </div>
         </div>
         <RecordState query={rows}>
-          {rows.data?.length ? (
+          {rows.data?.data.length ? (
             <DataTable
-              data={rows.data.filter((c) =>
-                text(c, 'name').toLowerCase().includes(search.toLowerCase()),
-              )}
+              onRowClick={setSelected}
+              data={rows.data.data}
               columns={[
                 {
                   accessorKey: 'name',
@@ -1285,13 +1362,32 @@ function Contacts() {
           )}
         </RecordState>
       </section>
+      <div className="pagination">
+        <span>{rows.data?.data.length ?? 0} liên hệ / trang · tối đa 50</span>
+        <Button size="sm" variant="outline" disabled={!cursor} onClick={() => setCursor('')}>
+          Trang đầu
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!rows.data?.next_cursor}
+          onClick={() => setCursor(rows.data!.next_cursor!)}
+        >
+          Trang tiếp
+        </Button>
+      </div>
       <CreateDialog kind="contact" open={create} onOpenChange={setCreate} />
+      {selected && (
+        <ContactRecordForm runtime={r} record={selected} onClose={() => setSelected(null)} />
+      )}
     </>
   );
 }
 function Sources() {
   const r = useRuntime(),
     rows = useRows('source_items'),
+    signals = useRows('signals'),
+    [convert, setConvert] = useState<Row | null>(null),
     [open, setOpen] = useState(false);
   return (
     <>
@@ -1355,6 +1451,27 @@ function Sources() {
                       'Chưa có URL'
                     ),
                 },
+                {
+                  id: 'convert',
+                  header: 'Hồ sơ CRM',
+                  cell: (i) => {
+                    const signal = signals.data?.find(
+                      (s) => s.source_item_id === i.row.original.id,
+                    );
+                    return signal?.case_id ? (
+                      <Badge tone="success">Đã chuyển thành hồ sơ</Badge>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={r.demo || r.workspace.role === 'viewer' || !signal}
+                        onClick={() => signal && setConvert(signal)}
+                      >
+                        Chuyển thành hồ sơ
+                      </Button>
+                    );
+                  },
+                },
               ]}
             />
           ) : (
@@ -1366,6 +1483,12 @@ function Sources() {
         </RecordState>
       </section>
       <CsvImport open={open} onOpenChange={setOpen} />
+      <CreateDialog
+        kind="case"
+        open={!!convert}
+        onOpenChange={(v) => !v && setConvert(null)}
+        signalId={convert?.id}
+      />
     </>
   );
 }
@@ -1466,7 +1589,7 @@ function CsvImport({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bo
             {preview.rows.length} dòng · {preview.rows.filter((row) => row.duplicate).length} dòng
             trùng trong file
           </p>
-          {preview.rows.slice(0, 10).map((row) => (
+          {preview.rows.map((row) => (
             <div className="csv-row" key={row.row}>
               <span>Dòng {row.row}</span>
               <span>
@@ -1489,6 +1612,38 @@ function CsvImport({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bo
         </p>
       )}
       <div className="form-actions">
+        <Button
+          variant="outline"
+          disabled={!preview}
+          onClick={() => {
+            if (!preview) return;
+            const report =
+              '\uFEFFrow,status,detail\r\n' +
+              preview.rows
+                .map((row) =>
+                  [
+                    row.row,
+                    row.errors.length ? 'error' : row.duplicate ? 'duplicate' : 'valid',
+                    row.errors.join('; '),
+                  ]
+                    .map(csvCell)
+                    .join(','),
+                )
+                .join('\r\n') +
+              '\r\n' +
+              preview.parseErrors
+                .map((e) => [e.row ?? '', 'parse_error', e.message].map(csvCell).join(','))
+                .join('\r\n');
+            const url = URL.createObjectURL(new Blob([report], { type: 'text/csv;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'csv-validation.csv';
+            link.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          Tải báo cáo kiểm tra
+        </Button>
         <Button
           variant="outline"
           onClick={() => {
@@ -2162,11 +2317,15 @@ function CreateDialog({
   open,
   onOpenChange,
   onCreated,
+  initialStage,
+  signalId,
 }: {
   kind: CreateKind;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated?: (row: Row) => void;
+  initialStage?: string;
+  signalId?: string;
 }) {
   const r = useRuntime(),
     client = useQueryClient(),
@@ -2174,7 +2333,8 @@ function CreateDialog({
     [error, setError] = useState(''),
     pipelines = useRows('pipelines', kind === 'case' && open),
     stages = useRows('stages', kind === 'case' && open),
-    contacts = useRows('contacts', kind === 'case' && open);
+    contacts = useRows('contacts', kind === 'case' && open),
+    team = useTeam(r, kind === 'case' && open);
   const labels = {
     case: 'Tạo hồ sơ mới',
     contact: 'Tạo người liên hệ',
@@ -2196,16 +2356,27 @@ function CreateDialog({
       let path = '',
         payload: unknown;
       if (kind === 'case') {
-        path = '/v1/cases';
+        path = signalId ? '/v1/signals/' + signalId + '/convert' : '/v1/cases';
         const stage = stages.data?.find((s) => s.id === v('stage_id'));
+        const fields: Record<string, unknown> = {};
+        for (const [name, type] of Object.entries(
+          industryPacks.find((p) => p.key === r.workspace.pack_key)?.fields ?? {},
+        )) {
+          const value = v('custom.' + name);
+          fields[name] = value === '' ? null : type === 'number' ? Number(value) : value;
+        }
         payload = {
           title: v('title'),
           pipeline_id: stage?.pipeline_id ?? pipelines.data?.[0]?.id,
           stage_id: v('stage_id'),
           case_type: r.workspace.pack_key,
           contact_id: v('contact_id') || null,
-          tags: [],
-          custom_fields: {},
+          owner_id: v('owner_id') || null,
+          tags: v('tags')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          custom_fields: fields,
         };
       } else if (kind === 'contact') {
         path = '/v1/contacts';
@@ -2290,9 +2461,14 @@ function CreateDialog({
                 </select>
               </Field>
               <Field label="Giai đoạn">
-                <select name="stage_id" required>
-                  {stages.data
-                    ?.sort((a, b) => Number(a.position) - Number(b.position))
+                <select
+                  name="stage_id"
+                  required
+                  defaultValue={initialStage}
+                  key={initialStage ?? stages.data?.length}
+                >
+                  {[...(stages.data ?? [])]
+                    .sort((a, b) => Number(a.position) - Number(b.position))
                     .map((s) => (
                       <option key={s.id} value={s.id}>
                         {text(s, 'name')}
@@ -2300,6 +2476,31 @@ function CreateDialog({
                     ))}
                 </select>
               </Field>
+              <Field label="Người phụ trách">
+                <select name="owner_id">
+                  <option value="">Chưa phân công</option>
+                  {team.data?.map((m) => (
+                    <option key={String(m.user_id)} value={String(m.user_id)}>
+                      {text(m, 'email')}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Nhãn (phân cách bằng dấu phẩy)">
+                <input name="tags" />
+              </Field>
+              {Object.entries(
+                industryPacks.find((p) => p.key === r.workspace.pack_key)?.fields ?? {},
+              ).map(([name, type]) => (
+                <Field key={name} label={fieldLabels[name] ?? name}>
+                  <input
+                    name={'custom.' + name}
+                    type={type === 'number' ? 'number' : 'text'}
+                    step={type === 'number' ? 'any' : undefined}
+                    maxLength={2000}
+                  />
+                </Field>
+              ))}
             </>
           ) : kind === 'contact' ? (
             <>

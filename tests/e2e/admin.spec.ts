@@ -97,3 +97,38 @@ test('verified admin edits membership and limits and receives a one-time manual 
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('fixture-only');
   await page.screenshot({ path: `test-results/admin-${info.project.name}.png`, fullPage: true });
 });
+test('creating an owned workspace opens CRM and preserves platform administration access', async ({
+  page,
+}) => {
+  await fixtureSession(page);
+  let created = false;
+  const ws = {
+    id: '20000000-0000-4000-8000-000000000002',
+    name: 'Workspace của tôi',
+    pack_key: 'sales',
+    timezone: 'Asia/Ho_Chi_Minh',
+  };
+  await page.route('**/api/v1/workspaces', (route) =>
+    route.fulfill({
+      json: { data: created ? [{ role: 'owner', workspaces: ws }] : [], platform_admin: true },
+    }),
+  );
+  await page.route('**/api/admin/workspaces', (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON().self_member).toBe(true);
+      created = true;
+      return route.fulfill({ status: 201, json: { ...ws, self_member: true } });
+    }
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.route('**/api/v1/records/**', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Tạo workspace', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Tên workspace').fill(ws.name);
+  await dialog.getByRole('button', { name: 'Lưu thông tin' }).click();
+  await expect(page.getByRole('heading', { name: 'Mỗi ngày, một kết nối tốt hơn.' })).toBeVisible();
+  const switcher = page.getByRole('combobox', { name: 'Chọn workspace' });
+  await expect(switcher).toHaveValue(ws.id);
+  await expect(switcher).toContainText('Quản trị nền tảng');
+});

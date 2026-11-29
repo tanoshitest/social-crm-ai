@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { casePatch } from '../packages/contracts/src/index';
 import {
   validateCustomFields,
   requestHash,
@@ -12,6 +13,15 @@ import { seal, unseal } from '../packages/domain/src/vault';
 import { previewCsv, csvCell } from '../packages/connectors/src/index';
 import { OpenAiAdapter, ProviderError } from '../packages/ai/src/index';
 describe('trust boundaries', () => {
+  it('a partial stage update preserves omitted tags and industry fields', () => {
+    const patch = casePatch.parse({ version: 2, stage_id: '40000000-0000-4000-8000-000000000001' });
+    expect(Object.hasOwn(patch, 'tags')).toBe(false);
+    expect(Object.hasOwn(patch, 'custom_fields')).toBe(false);
+    expect(casePatch.parse({ version: 2, tags: [], custom_fields: {} })).toMatchObject({
+      tags: [],
+      custom_fields: {},
+    });
+  });
   it('rejects custom fields from another industry', () => {
     expect(() => validateCustomFields('recruitment', { budget: 100 })).toThrow('Trường budget');
     expect(() => validateCustomFields('sales', { budget: '100' })).toThrow();

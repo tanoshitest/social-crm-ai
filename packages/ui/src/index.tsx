@@ -126,14 +126,17 @@ export function DataTable<T>({
   data,
   columns,
   onRowClick,
+  enableSorting = true,
 }: {
   data: T[];
   columns: ColumnDef<T, unknown>[];
   onRowClick?: (row: T) => void;
+  enableSorting?: boolean;
 }) {
   const table = useReactTable({
     data,
     columns,
+    enableSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });

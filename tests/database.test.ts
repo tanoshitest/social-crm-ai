@@ -26,6 +26,56 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.close();
 });
+async function provision(pack: 'education' | 'recruitment' | 'sales' = 'sales') {
+  await identity(admin, 'aal2');
+  const workspace = (
+    await db.query<{ result: { id: string } }>('select admin_create_workspace($1) as result', [
+      JSON.stringify({
+        name: 'CRM fixture',
+        pack_key: pack,
+        self_member: true,
+        timezone: 'Asia/Ho_Chi_Minh',
+      }),
+    ])
+  ).rows[0].result.id;
+  const pipeline = (
+    await db.query<{ id: string }>('select id from public.pipelines where workspace_id=$1', [
+      workspace,
+    ])
+  ).rows[0].id;
+  const stages = (
+    await db.query<{ id: string }>(
+      'select id from public.stages where workspace_id=$1 order by position',
+      [workspace],
+    )
+  ).rows;
+  let counter = 0;
+  async function act(action: string, payload: unknown) {
+    return (
+      await db.query<{ result: RowResult }>(
+        "select crm_mutate($1,$2,'user',null,$3,$4,$5,repeat('a',64)) as result",
+        [
+          workspace,
+          admin,
+          action,
+          JSON.stringify(payload),
+          'crm-fixture-' + workspace + '-' + counter++,
+        ],
+      )
+    ).rows[0].result;
+  }
+  async function create(extra: Record<string, unknown> = {}) {
+    return act('case.create', {
+      title: 'CRM fixture',
+      pipeline_id: pipeline,
+      stage_id: stages[0].id,
+      case_type: pack,
+      ...extra,
+    });
+  }
+  return { workspace, pipeline, stages, act, create };
+}
+type RowResult = { id: string; version: number; [key: string]: unknown };
 describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => {
   it('new provisioning RPCs require platform role and current AAL2', async () => {
     await identity(a, 'aal2');
@@ -363,5 +413,295 @@ describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => 
     expect(detail.members[0].role).toBe('operator');
     expect(detail.invitations).toHaveLength(1);
     expect(detail.audit.filter((e) => e.action === 'admin.invitation.complete')).toHaveLength(1);
+  });
+  it('bulk edits roll back every record on conflict and replay the whole group safely', async () => {
+    const f = await provision();
+    const first = await f.create(),
+      second = await f.create();
+    const sql = 'select bulk_update_cases($1,$2,$3,$4) as result';
+    const changes = JSON.stringify({ tags: ['priority'], owner_id: admin });
+    const stale = JSON.stringify([
+      { id: first.id, version: 1 },
+      { id: second.id, version: 2 },
+    ]);
+    await expect(
+      db.query(sql, [f.workspace, stale, changes, 'bulk-fixture-failed']),
+    ).rejects.toThrow('version_conflict');
+    expect(
+      (
+        await db.query<{ version: number }>(
+          'select version from public.crm_cases where workspace_id=$1',
+          [f.workspace],
+        )
+      ).rows.map((r) => r.version),
+    ).toEqual([1, 1]);
+    const records = JSON.stringify([
+      { id: first.id, version: 1 },
+      { id: second.id, version: 1 },
+    ]);
+    const response = await db.query(sql, [f.workspace, records, changes, 'bulk-fixture-success']);
+    expect(
+      (await db.query(sql, [f.workspace, records, changes, 'bulk-fixture-success'])).rows,
+    ).toEqual(response.rows);
+    await expect(
+      db.query(sql, [f.workspace, records, '{"tags":[]}', 'bulk-fixture-success']),
+    ).rejects.toThrow('idempotency_conflict');
+    const current = await db.query<{ version: number; tags: string[] }>(
+      'select version,tags from public.crm_cases where workspace_id=$1',
+      [f.workspace],
+    );
+    expect(current.rows.every((r) => r.version === 2 && r.tags[0] === 'priority')).toBe(true);
+    await expect(f.act('case.patch', { id: first.id, version: 2, owner_id: b })).rejects.toThrow(
+      'invalid_assignee',
+    );
+    await identity(a);
+    await expect(
+      db.query(sql, [f.workspace, records, changes, 'bulk-other-tenant']),
+    ).rejects.toThrow('permission_denied');
+  });
+  it('direct RPC callers must supply a positive version and cannot bypass guarded writes', async () => {
+    const f = await provision(),
+      record = await f.create({ tags: ['keep-me'], custom_fields: { product: 'Preserve me' } });
+    for (const version of [undefined, null, 0, '1'])
+      await expect(
+        f.act('case.patch', { id: record.id, title: 'Bypass', version }),
+      ).rejects.toThrow('version_required');
+    const changed = await f.act('case.patch', {
+      id: record.id,
+      version: 1,
+      stage_id: f.stages[1].id,
+    });
+    expect(changed.tags).toEqual(['keep-me']);
+    expect(changed.custom_fields).toEqual({ product: 'Preserve me' });
+    await expect(
+      db.query(
+        "select private.crm_mutate_core($1,$2,'user',null,'case.patch',$3,'bypass-core-key',repeat('a',64))",
+        [f.workspace, admin, JSON.stringify({ id: record.id, version: 2 })],
+      ),
+    ).rejects.toThrow('permission denied');
+  });
+  it('personal saved views and team identities are scoped to current members', async () => {
+    const f = await provision();
+    await db.query('select admin_set_membership($1,$2)', [
+      f.workspace,
+      JSON.stringify({ user_id: b, role: 'viewer' }),
+    ]);
+    const view = (
+      await db.query<{ id: string }>(
+        'insert into public.saved_views(workspace_id,user_id,name,filters) values($1,$2,$3,$4) returning id',
+        [f.workspace, admin, 'Private view', '{}'],
+      )
+    ).rows[0];
+    await identity(b);
+    expect(
+      (await db.query('select * from public.saved_views where workspace_id=$1', [f.workspace]))
+        .rows,
+    ).toHaveLength(0);
+    expect(
+      (await db.query('delete from public.saved_views where id=$1 returning id', [view.id])).rows,
+    ).toHaveLength(0);
+    const team = (
+      await db.query<{ result: { user_id: string }[] }>('select workspace_team($1) as result', [
+        f.workspace,
+      ])
+    ).rows[0].result;
+    expect(team.map((m) => m.user_id).sort()).toEqual([admin, b].sort());
+    await identity(a);
+    await expect(db.query('select workspace_team($1)', [f.workspace])).rejects.toThrow(
+      'permission_denied',
+    );
+  });
+  it('keyset pagination sorts the whole dataset, retains ties and escapes search wildcards', async () => {
+    const f = await provision();
+    for (const title of ['Zulu', 'Alpha', 'Alpha', '100% real']) await f.create({ title });
+    const list = async (filters: unknown, after: unknown = null) =>
+      (
+        await db.query<{ result: { data: RowResult[]; next_cursor: unknown } }>(
+          "select list_crm_cases($1,$2,2,'title',$3) as result",
+          [f.workspace, JSON.stringify(filters), after ? JSON.stringify(after) : null],
+        )
+      ).rows[0].result;
+    const first = await list({});
+    expect(first.data.map((r) => r.title)).toEqual(['100% real', 'Alpha']);
+    expect(first.next_cursor).toBeTruthy();
+    const second = await list({}, first.next_cursor);
+    expect(second.data.map((r) => r.title)).toEqual(['Alpha', 'Zulu']);
+    expect(second.next_cursor).toBeNull();
+    expect(new Set([...first.data, ...second.data].map((r) => r.id)).size).toBe(4);
+    expect((await list({ q: '%' })).data.map((r) => r.title)).toEqual(['100% real']);
+    await identity(a);
+    await expect(list({})).rejects.toThrow('permission_denied');
+  });
+  it('activity completion is repeat-safe, audited and denied to viewers', async () => {
+    const f = await provision(),
+      record = await f.create();
+    const activity = await f.act('activity.create', {
+      case_id: record.id,
+      title: 'Follow up',
+      due_at: '2026-12-01T02:00:00Z',
+      assigned_to: admin,
+    });
+    const sql = 'select complete_activity($1,$2,$3) as result';
+    await db.query(sql, [f.workspace, activity.id, true]);
+    await db.query(sql, [f.workspace, activity.id, true]);
+    const audit = await db.query(
+      "select * from public.audit_events where object_id=$1 and action='activity.complete'",
+      [activity.id],
+    );
+    expect(audit.rows).toHaveLength(1);
+    await db.query('select admin_set_membership($1,$2)', [
+      f.workspace,
+      JSON.stringify({ user_id: b, role: 'viewer' }),
+    ]);
+    await identity(b);
+    await expect(db.query(sql, [f.workspace, activity.id, false])).rejects.toThrow(
+      'permission_denied',
+    );
+    await identity(admin, 'aal2');
+    await db.query(sql, [f.workspace, activity.id, false]);
+    expect(
+      (await db.query<{ result: { completed_at: null } }>(sql, [f.workspace, activity.id, false]))
+        .rows[0].result.completed_at,
+    ).toBeNull();
+  });
+  it('contact edits increment version and cannot move a record between workspaces', async () => {
+    await identity(a);
+    const contact = (
+      await db.query<{ id: string; version: number }>(
+        'select id,version from public.contacts where workspace_id=$1 limit 1',
+        [wa],
+      )
+    ).rows[0];
+    const changed = await db.query<{ version: number }>(
+      'update public.contacts set name=$1 where id=$2 and version=$3 returning version',
+      ['Updated', contact.id, contact.version],
+    );
+    expect(changed.rows[0].version).toBe(contact.version + 1);
+    expect(
+      (
+        await db.query(
+          'update public.contacts set name=$1 where id=$2 and version=$3 returning id',
+          ['Stale', contact.id, contact.version],
+        )
+      ).rows,
+    ).toHaveLength(0);
+    await db.exec('reset role');
+    await expect(
+      db.query('update public.contacts set workspace_id=$1 where id=$2', [wb, contact.id]),
+    ).rejects.toThrow('permission_denied');
+  });
+  it('one candidate has two independent applications and stages enforce relations', async () => {
+    const f = await provision('recruitment');
+    const contact = (
+      await db.query<{ id: string }>(
+        'insert into public.contacts(workspace_id,name) values($1,$2) returning id',
+        [f.workspace, 'Candidate'],
+      )
+    ).rows[0];
+    const vacancies = (
+      await db.query<{ id: string }>(
+        'insert into public.vacancies(workspace_id,title) values($1,$2),($1,$3) returning id',
+        [f.workspace, 'Role A', 'Role B'],
+      )
+    ).rows;
+    const aCase = await f.create({ contact_id: contact.id }),
+      bCase = await f.create({ contact_id: contact.id });
+    await expect(
+      f.act('case.patch', { id: aCase.id, version: 1, stage_id: f.stages[2].id }),
+    ).rejects.toThrow('application_required');
+    await f.act('domain.create', {
+      kind: 'application',
+      case_id: aCase.id,
+      vacancy_id: vacancies[0].id,
+    });
+    await f.act('domain.create', {
+      kind: 'application',
+      case_id: bCase.id,
+      vacancy_id: vacancies[1].id,
+    });
+    await f.act('case.patch', { id: aCase.id, version: 1, stage_id: f.stages[3].id });
+    const cases = (
+      await db.query<{ stage_id: string }>(
+        'select stage_id from public.crm_cases where workspace_id=$1',
+        [f.workspace],
+      )
+    ).rows;
+    expect(new Set(cases.map((c) => c.stage_id)).size).toBe(2);
+    await expect(
+      f.act('case.patch', { id: bCase.id, version: 1, custom_fields: { skills: 12 } }),
+    ).rejects.toThrow('invalid_custom_field');
+  });
+  it('a guardian can enroll two distinct learners and mismatched guardians or cohorts are rejected', async () => {
+    const f = await provision('education');
+    const guardian = (
+      await db.query<{ id: string }>(
+        'insert into public.contacts(workspace_id,name) values($1,$2) returning id',
+        [f.workspace, 'Guardian'],
+      )
+    ).rows[0];
+    const learners = (
+      await db.query<{ id: string }>(
+        'insert into public.learners(workspace_id,guardian_contact_id,name) values($1,$2,$3),($1,$2,$4) returning id',
+        [f.workspace, guardian.id, 'Child A', 'Child B'],
+      )
+    ).rows;
+    const courses = (
+      await db.query<{ id: string }>(
+        'insert into public.courses(workspace_id,name) values($1,$2),($1,$3) returning id',
+        [f.workspace, 'Course A', 'Course B'],
+      )
+    ).rows;
+    const cohort = (
+      await db.query<{ id: string }>(
+        'insert into public.cohorts(workspace_id,course_id,name) values($1,$2,$3) returning id',
+        [f.workspace, courses[1].id, 'Class B'],
+      )
+    ).rows[0];
+    const first = await f.create({ contact_id: guardian.id }),
+      second = await f.create({ contact_id: guardian.id });
+    await expect(
+      f.act('case.patch', { id: first.id, version: 1, stage_id: f.stages[4].id }),
+    ).rejects.toThrow('enrollment_required');
+    await expect(
+      f.act('domain.create', {
+        kind: 'enrollment',
+        case_id: first.id,
+        learner_id: learners[0].id,
+        course_id: courses[0].id,
+        cohort_id: cohort.id,
+      }),
+    ).rejects.toThrow();
+    for (const [index, record] of [first, second].entries())
+      await f.act('domain.create', {
+        kind: 'enrollment',
+        case_id: record.id,
+        learner_id: learners[index].id,
+        course_id: courses[0].id,
+      });
+    await f.act('case.patch', {
+      id: first.id,
+      version: 1,
+      stage_id: f.stages[4].id,
+      outcome: 'enrolled',
+    });
+    await expect(
+      f.act('case.patch', { id: first.id, version: 2, contact_id: null }),
+    ).rejects.toThrow('invalid_guardian');
+    expect(
+      (
+        await db.query('select * from public.enrollment_details where workspace_id=$1', [
+          f.workspace,
+        ])
+      ).rows,
+    ).toHaveLength(2);
+    const noGuardian = await f.create();
+    await expect(
+      f.act('domain.create', {
+        kind: 'enrollment',
+        case_id: noGuardian.id,
+        learner_id: learners[0].id,
+        course_id: courses[0].id,
+      }),
+    ).rejects.toThrow('invalid_guardian');
   });
 });

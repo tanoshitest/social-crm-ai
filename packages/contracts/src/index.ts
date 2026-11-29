@@ -49,9 +49,53 @@ export const caseInput = z
       .default({}),
   })
   .strict();
+export const contactPatch = contactInput
+  .partial()
+  .extend({ version: z.number().int().positive() })
+  .strict();
+export const bulkCaseInput = z
+  .object({
+    records: z
+      .array(z.object({ id: uuid, version: z.number().int().positive() }).strict())
+      .min(1)
+      .max(50)
+      .refine(
+        (items) => new Set(items.map((x) => x.id)).size === items.length,
+        'Duplicate records',
+      ),
+    changes: z
+      .object({
+        stage_id: uuid.optional(),
+        owner_id: uuid.nullable().optional(),
+        tags: z.array(z.string().min(1).max(50)).max(20).optional(),
+      })
+      .strict()
+      .refine((x) => Object.keys(x).length > 0, 'Choose a change'),
+  })
+  .strict();
+export const savedViewInput = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    filters: z
+      .object({
+        q: z.string().max(200),
+        stage: z.union([uuid, z.literal('')]),
+        owner: z.union([uuid, z.literal(''), z.literal('unassigned')]),
+        tag: z.string().max(50),
+        outcome: z.string().max(60),
+        view: z.enum(['list', 'kanban']),
+        group: z.enum(['none', 'stage', 'owner', 'outcome']),
+        sort: z.enum(['id', 'title', 'updated_at']).default('id'),
+      })
+      .strict(),
+  })
+  .strict();
 export const casePatch = caseInput
+  .omit({ tags: true, custom_fields: true })
   .partial()
   .extend({
+    tags: caseInput.shape.tags.removeDefault().optional(),
+    custom_fields: caseInput.shape.custom_fields.removeDefault().optional(),
     version: z.number().int().positive(),
     outcome: z.string().max(60).nullable().optional(),
     reason: z.string().max(1000).nullable().optional(),
@@ -136,6 +180,46 @@ export const activityInput = z
     assigned_to: uuid.nullable().optional(),
   })
   .strict();
+export const activityCompletion = z.object({ completed: z.boolean() }).strict();
+const catalogName = z.string().trim().min(1).max(200);
+export const catalogSchemas = {
+  vacancies: z
+    .object({
+      title: z.string().trim().min(1).max(300),
+      requirements: z.string().max(10000).optional(),
+    })
+    .strict(),
+  courses: z.object({ name: catalogName }).strict(),
+  learners: z.object({ name: catalogName, guardian_contact_id: uuid }).strict(),
+  cohorts: z
+    .object({
+      name: catalogName,
+      course_id: uuid,
+      starts_at: z.iso.datetime().nullable().optional(),
+    })
+    .strict(),
+};
+export const domainInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('application'), case_id: uuid, vacancy_id: uuid }).strict(),
+  z
+    .object({
+      kind: z.literal('enrollment'),
+      case_id: uuid,
+      learner_id: uuid,
+      course_id: uuid,
+      cohort_id: uuid.nullable().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('opportunity'),
+      case_id: uuid,
+      product: z.string().max(300),
+      value: z.number().min(0),
+      currency: z.string().length(3),
+    })
+    .strict(),
+]);
 export const brandInput = z
   .object({
     name: z.string().min(1).max(100),

@@ -5,10 +5,10 @@ import { z } from 'zod';
 import {
   AppError,
   requireScope,
-  cursorDecode,
-  cursorEncode,
   digest,
   validateCustomFields,
+  cursorDecode,
+  cursorEncode,
 } from '@crm/domain';
 import { databaseError, mutate } from '@crm/domain/database';
 import { manifests, csvCell } from '@crm/connectors';
@@ -16,11 +16,17 @@ import {
   caseInput,
   casePatch,
   contactInput,
+  contactPatch,
+  bulkCaseInput,
+  savedViewInput,
   signalBatch,
   draftInput,
   jobInput,
   providerInput,
   activityInput,
+  activityCompletion,
+  domainInput,
+  catalogSchemas,
   brandInput,
   workflowInput,
   apiKeyInput,
@@ -31,6 +37,7 @@ import {
   uuid,
 } from '@crm/contracts';
 import { authenticate } from './auth';
+import { caseSort, caseCursorDecode, caseCursorEncode } from './pagination';
 import { requirePlatformAdmin, inviteUser, activationLink } from './auth-admin';
 import type { Env, Variables } from './env';
 import {
@@ -176,32 +183,103 @@ app.get('/api/v1/cases', async (c) => {
     return c.json({ data, next_cursor: null });
   }
   const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
-  const after = cursorDecode(c.req.query('cursor'));
-  const query = c.req.query('q')?.trim().slice(0, 200);
-  let q = c
-    .get('db')
-    .from('crm_cases')
-    .select('*')
-    .eq('workspace_id', c.get('context').workspaceId)
-    .is('deleted_at', null)
-    .order('id')
-    .limit(limit + 1);
-  if (after) q = q.gt('id', after);
-  if (query) q = q.ilike('title', `%${query.replace(/[%_\\]/g, '\\$&')}%`);
-  if (c.req.query('stage')) q = q.eq('stage_id', uuid.parse(c.req.query('stage')));
-  const { data, error } = await q;
-  databaseError(error);
-  const rows = data ?? [];
-  return c.json({
-    data: rows.slice(0, limit),
-    next_cursor: rows.length > limit ? cursorEncode(rows[limit - 1].id) : null,
+  const sort = caseSort(c.req.query('sort')),
+    after = caseCursorDecode(c.req.query('cursor'), sort);
+  const filters = {
+    q: c.req.query('q')?.trim().slice(0, 200) ?? '',
+    stage: c.req.query('stage') ? uuid.parse(c.req.query('stage')) : '',
+    owner:
+      c.req.query('owner') === 'unassigned'
+        ? 'unassigned'
+        : c.req.query('owner')
+          ? uuid.parse(c.req.query('owner'))
+          : '',
+    tag: c.req.query('tag')?.slice(0, 50) ?? '',
+    outcome: c.req.query('outcome')?.slice(0, 60) ?? '',
+  };
+  const { data, error } = await c.get('db').rpc('list_crm_cases', {
+    p_workspace: c.get('context').workspaceId,
+    p_filters: filters,
+    p_limit: Math.floor(limit),
+    p_sort: sort,
+    p_after: after,
   });
+  databaseError(error);
+  return c.json({ ...data, next_cursor: caseCursorEncode(data.next_cursor) });
 });
 app.post('/api/v1/cases', async (c) => {
   requireScope(c.get('context'), 'cases:write');
   const input = await body(c, caseInput);
   validateCustomFields(input.case_type, input.custom_fields);
   return c.json(await write(c, 'case.create', input), 201);
+});
+app.post('/api/v1/cases/bulk', async (c) => {
+  const db = human(c),
+    input = await body(c, bulkCaseInput);
+  requireScope(c.get('context'), 'cases:write');
+  const { data, error } = await db.rpc('bulk_update_cases', {
+    p_workspace: c.get('context').workspaceId,
+    p_records: input.records,
+    p_changes: input.changes,
+    p_key: key(c),
+  });
+  databaseError(error);
+  return c.json(data);
+});
+app.get('/api/v1/team', async (c) => {
+  const { data, error } = await human(c).rpc('workspace_team', {
+    p_workspace: c.get('context').workspaceId,
+  });
+  databaseError(error);
+  return c.json({ data });
+});
+app.get('/api/v1/cases/:id', async (c) => {
+  const db = human(c),
+    w = c.get('context').workspaceId,
+    id = uuid.parse(c.req.param('id'));
+  const record = await db
+    .from('crm_cases')
+    .select('*')
+    .eq('workspace_id', w)
+    .eq('id', id)
+    .is('deleted_at', null)
+    .maybeSingle();
+  databaseError(record.error);
+  if (!record.data) throw new AppError(404, 'not_found', 'Không tìm thấy hồ sơ.');
+  const tables = [
+    'notes',
+    'activities',
+    'stage_history',
+    'applications',
+    'enrollment_details',
+    'opportunity_details',
+  ] as const;
+  const results = await Promise.all(
+    tables.map((table) =>
+      db
+        .from(table)
+        .select('*')
+        .eq('workspace_id', w)
+        .eq('case_id', id)
+        .order('created_at', { ascending: false })
+        .limit(100),
+    ),
+  );
+  results.forEach((result) => databaseError(result.error));
+  const contact = record.data.contact_id
+    ? await db
+        .from('contacts')
+        .select('*')
+        .eq('workspace_id', w)
+        .eq('id', record.data.contact_id)
+        .maybeSingle()
+    : { data: null, error: null };
+  databaseError(contact.error);
+  return c.json({
+    record: record.data,
+    contact: contact.data,
+    ...Object.fromEntries(tables.map((table, i) => [table, results[i].data])),
+  });
 });
 app.patch('/api/v1/cases/:id', async (c) => {
   requireScope(c.get('context'), 'cases:write');
@@ -340,6 +418,89 @@ app.post('/api/v1/contacts', async (c) => {
   databaseError(error);
   return c.json(data, 201);
 });
+app.get('/api/v1/contacts', async (c) => {
+  const db = human(c),
+    after = cursorDecode(c.req.query('cursor')),
+    search = c.req.query('q')?.trim().slice(0, 200);
+  requireScope(c.get('context'), 'cases:read');
+  let query = db
+    .from('contacts')
+    .select('*')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .is('deleted_at', null)
+    .order('id')
+    .limit(51);
+  if (after) query = query.gt('id', after);
+  if (search) query = query.ilike('name', '%' + search.replace(/[%_\\]/g, '\\$&') + '%');
+  const { data, error } = await query;
+  databaseError(error);
+  const rows = data ?? [];
+  return c.json({
+    data: rows.slice(0, 50),
+    next_cursor: rows.length > 50 ? cursorEncode(rows[49].id) : null,
+  });
+});
+app.patch('/api/v1/contacts/:id', async (c) => {
+  const db = human(c),
+    input = await body(c, contactPatch);
+  requireScope(c.get('context'), 'cases:write');
+  const { version, ...changes } = input;
+  const { data, error } = await db
+    .from('contacts')
+    .update({
+      ...changes,
+      ...(changes.email !== undefined
+        ? { email: changes.email?.trim().toLowerCase() ?? null }
+        : {}),
+    })
+    .eq('workspace_id', c.get('context').workspaceId)
+    .eq('id', uuid.parse(c.req.param('id')))
+    .eq('version', version)
+    .is('deleted_at', null)
+    .select()
+    .maybeSingle();
+  databaseError(error);
+  if (!data)
+    throw new AppError(
+      409,
+      'version_conflict',
+      'Liên hệ đã thay đổi hoặc không còn truy cập được. Hãy tải lại.',
+    );
+  return c.json(data);
+});
+app.patch('/api/v1/activities/:id', async (c) => {
+  const db = human(c),
+    input = await body(c, activityCompletion);
+  requireScope(c.get('context'), 'cases:write');
+  const { data, error } = await db.rpc('complete_activity', {
+    p_workspace: c.get('context').workspaceId,
+    p_id: uuid.parse(c.req.param('id')),
+    p_completed: input.completed,
+  });
+  databaseError(error);
+  return c.json(data);
+});
+app.post('/api/v1/saved-views', async (c) => {
+  const db = human(c),
+    input = await body(c, savedViewInput);
+  const { data, error } = await db
+    .from('saved_views')
+    .insert({ ...input, workspace_id: c.get('context').workspaceId, user_id: c.get('userId') })
+    .select()
+    .single();
+  databaseError(error);
+  return c.json(data, 201);
+});
+app.delete('/api/v1/saved-views/:id', async (c) => {
+  const { error } = await human(c)
+    .from('saved_views')
+    .delete()
+    .eq('workspace_id', c.get('context').workspaceId)
+    .eq('user_id', c.get('userId'))
+    .eq('id', uuid.parse(c.req.param('id')));
+  databaseError(error);
+  return c.json({ deleted: true });
+});
 app.post('/api/v1/activities', async (c) =>
   c.json(await write(c, 'activity.create', await body(c, activityInput)), 201),
 );
@@ -357,56 +518,13 @@ app.post('/api/v1/brands', async (c) =>
   c.json(await write(c, 'brand.create', await body(c, brandInput)), 201),
 );
 app.post('/api/v1/domain', async (c) =>
-  c.json(
-    await write(
-      c,
-      'domain.create',
-      await body(
-        c,
-        z.discriminatedUnion('kind', [
-          z.object({ kind: z.literal('application'), case_id: uuid, vacancy_id: uuid }).strict(),
-          z
-            .object({
-              kind: z.literal('enrollment'),
-              case_id: uuid,
-              learner_id: uuid,
-              course_id: uuid,
-              cohort_id: uuid.nullable().optional(),
-            })
-            .strict(),
-          z
-            .object({
-              kind: z.literal('opportunity'),
-              case_id: uuid,
-              product: z.string().max(300),
-              value: z.number().nonnegative(),
-              currency: z.string().length(3),
-            })
-            .strict(),
-        ]),
-      ),
-    ),
-    201,
-  ),
+  c.json(await write(c, 'domain.create', await body(c, domainInput)), 201),
 );
 app.post('/api/v1/catalog/:table', async (c) => {
   const db = human(c);
   requireScope(c.get('context'), 'cases:write');
   const table = c.req.param('table');
-  const schemas = {
-    vacancies: z
-      .object({ title: z.string().min(1).max(300), requirements: z.string().max(10000).optional() })
-      .strict(),
-    courses: z.object({ name: z.string().min(1).max(200) }).strict(),
-    learners: z.object({ name: z.string().min(1).max(200), guardian_contact_id: uuid }).strict(),
-    cohorts: z
-      .object({
-        name: z.string().min(1).max(200),
-        course_id: uuid,
-        starts_at: z.iso.datetime().optional(),
-      })
-      .strict(),
-  };
+  const schemas = catalogSchemas;
   if (!(table in schemas)) throw new AppError(404, 'not_found', 'Không tìm thấy tài nguyên.');
   const input = await body<unknown>(c, schemas[table as keyof typeof schemas]);
   const { data, error } = await db
@@ -459,8 +577,18 @@ app.get('/api/v1/export/contacts', async (c) => {
     .eq('workspace_id', c.get('context').workspaceId)
     .is('deleted_at', null)
     .order('id')
-    .limit(1000);
+    .limit(1001);
   databaseError(error);
+  if ((data?.length ?? 0) > 1000)
+    throw new AppError(
+      422,
+      'export_too_large',
+      'Export trực tiếp hỗ trợ tối đa 1.000 liên hệ. Dữ liệu không bị cắt bớt.',
+    );
+  const audit = await human(c).rpc('audit_contact_export', {
+    p_workspace: c.get('context').workspaceId,
+  });
+  databaseError(audit.error);
   c.header('Content-Type', 'text/csv; charset=utf-8');
   c.header('Content-Disposition', 'attachment; filename="contacts.csv"');
   return c.body(
@@ -570,6 +698,14 @@ const openapi = {
     schemas: {
       CaseInput: z.toJSONSchema(caseInput),
       CasePatch: z.toJSONSchema(casePatch),
+      BulkCaseInput: z.toJSONSchema(bulkCaseInput),
+      ContactInput: z.toJSONSchema(contactInput),
+      ContactPatch: z.toJSONSchema(contactPatch),
+      ActivityInput: z.toJSONSchema(activityInput),
+      ActivityCompletion: z.toJSONSchema(activityCompletion),
+      SavedViewInput: z.toJSONSchema(savedViewInput),
+      DomainInput: z.toJSONSchema(domainInput),
+      CatalogInput: { oneOf: Object.values(catalogSchemas).map((s) => z.toJSONSchema(s)) },
       SignalBatch: z.toJSONSchema(signalBatch),
       DraftInput: z.toJSONSchema(draftInput),
       JobInput: z.toJSONSchema(jobInput),
@@ -589,6 +725,18 @@ function buildOpenApiPaths() {
     ['/cases', 'get', null],
     ['/cases', 'post', 'CaseInput'],
     ['/cases/{id}', 'patch', 'CasePatch'],
+    ['/cases/{id}', 'get', null],
+    ['/cases/bulk', 'post', 'BulkCaseInput'],
+    ['/team', 'get', null],
+    ['/contacts', 'post', 'ContactInput'],
+    ['/contacts', 'get', null],
+    ['/contacts/{id}', 'patch', 'ContactPatch'],
+    ['/activities', 'post', 'ActivityInput'],
+    ['/activities/{id}', 'patch', 'ActivityCompletion'],
+    ['/saved-views', 'post', 'SavedViewInput'],
+    ['/saved-views/{id}', 'delete', null],
+    ['/domain', 'post', 'DomainInput'],
+    ['/catalog/{table}', 'post', 'CatalogInput'],
     ['/signals/batch', 'post', 'SignalBatch'],
     ['/content/drafts', 'post', 'DraftInput'],
     ['/jobs', 'post', 'JobInput'],
@@ -617,7 +765,27 @@ function buildOpenApiPaths() {
         required: true,
         schema: { type: 'string', format: 'uuid' },
       });
-    if (schema)
+    if (path.includes('{table}'))
+      parameters.push({
+        name: 'table',
+        in: 'path',
+        required: true,
+        schema: { type: 'string', enum: Object.keys(catalogSchemas) },
+      });
+    if (
+      schema &&
+      [
+        'CaseInput',
+        'CasePatch',
+        'BulkCaseInput',
+        'SignalBatch',
+        'DraftInput',
+        'JobInput',
+        'InviteInput',
+        'DomainInput',
+        'ActivityInput',
+      ].includes(schema)
+    )
       parameters.push({
         name: 'Idempotency-Key',
         in: 'header',
