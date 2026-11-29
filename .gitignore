@@ -15,3 +15,5 @@ playwright-report/
 *.tsbuildinfo
 .DS_Store
 apps/jobs/.wrangler-deploy.json
+artifacts/
+install/customer.json

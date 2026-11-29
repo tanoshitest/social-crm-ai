@@ -20,7 +20,7 @@ export class MarketingWorkflow extends WorkflowEntrypoint<MarketingEnv, Params> 
     const initial = await step.do('load-workspace-plan', read);
     if (initial.status === 'draft')
       await step.do('queue-research', () =>
-        repo.command(
+        repo.command<{ job_id: string; status: string }>(
           p.workspace_id,
           p.actor_id,
           'plan.research',
@@ -34,7 +34,7 @@ export class MarketingWorkflow extends WorkflowEntrypoint<MarketingEnv, Params> 
       if (plan.status === 'cancelled') return { cancelled: true };
       if (plan.status === 'topic_approved') {
         await step.do('queue-approved-writing', () =>
-          repo.command(
+          repo.command<{ job_id: string; status: string }>(
             p.workspace_id,
             p.actor_id,
             'plan.write',

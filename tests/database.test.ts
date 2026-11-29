@@ -211,7 +211,7 @@ async function editorialFixture() {
     });
     return read();
   }
-  return { ...f, brand, channelId, input, plan, send, runtime, read, finish, command };
+  return { ...f, brand, channelId, input, plan, send, runtime, read, finish };
 }
 async function provision(pack: 'education' | 'recruitment' | 'sales' = 'sales') {
   await identity(admin, 'aal2');

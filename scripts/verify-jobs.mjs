@@ -13,8 +13,9 @@ if (
 const origin = process.env.APP_ORIGIN,
   url = process.env.SUPABASE_URL,
   service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const jobsOrigin = new URL(origin);
-jobsOrigin.hostname = jobsOrigin.hostname.replace(target.worker + '.', target.jobs_worker + '.');
+const jobsOrigin = new URL(
+  target.jobs_origin ?? origin.replace(target.worker + '.', target.jobs_worker + '.'),
+);
 async function request(base, path, token, method = 'GET', body, extra = {}) {
   const r = await fetch(base + path, {
     method,
@@ -45,7 +46,8 @@ let workspace,
 try {
   if (env === 'production') {
     const staging = await fetch(
-      origin.replace(target.worker + '.', resources.staging.worker + '.') + '/api/version',
+      (resources.staging.origin ??
+        origin.replace(target.worker + '.', resources.staging.worker + '.')) + '/api/version',
     ).then((r) => r.json());
     assert.equal(staging.sha, process.env.RELEASE_SHA, 'Promote the exact staging-tested SHA');
   }

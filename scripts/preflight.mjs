@@ -19,6 +19,17 @@ if (!['staging', 'production'].includes(expected))
   throw new Error('DEPLOY_ENV must explicitly select staging or production');
 const resources = await import('../deploy/resources.json', { with: { type: 'json' } });
 const target = resources.default[expected];
+const installation = resources.default._installation;
+if (
+  !installation ||
+  process.env.GITHUB_REPOSITORY !== installation.repository ||
+  process.env.CLOUDFLARE_ACCOUNT_ID !== installation.cloudflare_account_id
+)
+  throw new Error(
+    'Installation identity mismatch. In a customer fork run pnpm setup:configure before deploying; never reuse another installation mapping.',
+  );
+if (target.origin && new URL(process.env.APP_ORIGIN).origin !== target.origin)
+  throw new Error('APP_ORIGIN does not match environment mapping');
 if (new URL(process.env.SUPABASE_URL).hostname !== target.supabase_ref + '.supabase.co')
   throw new Error('Supabase project does not match target environment');
 if (!process.env.DATABASE_URL.includes(target.supabase_ref))
