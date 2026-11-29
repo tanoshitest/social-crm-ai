@@ -248,6 +248,41 @@ test('viewer can read CRM but cannot edit, add notes, tasks or bulk update', asy
   await page.getByRole('button', { name: 'Xem danh sách' }).click();
   await expect(page.getByRole('button', { name: 'Chọn trang này' })).toHaveCount(0);
 });
+test('switching accounts clears the previous users private CRM query cache', async ({ page }) => {
+  await crmFixture(page);
+  let switched = false;
+  await page.route('**/api/v1/records/saved_views', (route) =>
+    route.fulfill({
+      json: {
+        data: switched
+          ? []
+          : [{ id: 'private-owner-view', name: 'Private owner filter', filters: {} }],
+      },
+    }),
+  );
+  await page.goto('/crm');
+  await expect(page.getByRole('combobox', { name: 'Bộ lọc đã lưu', exact: true })).toContainText(
+    'Private owner filter',
+  );
+  switched = true;
+  await page.evaluate(() => {
+    const key = 'sb-fixture-auth-token',
+      session = JSON.parse(localStorage.getItem(key)!);
+    session.user = {
+      ...session.user,
+      id: '10000000-0000-4000-8000-000000000002',
+      email: 'second-fixture@example.com',
+    };
+    localStorage.setItem(key, JSON.stringify(session));
+    const channel = new BroadcastChannel(key);
+    channel.postMessage({ event: 'SIGNED_IN', session });
+    channel.close();
+  });
+  await expect(page.getByRole('button', { name: /second-fixture@example.com/ })).toBeVisible();
+  await expect(
+    page.getByRole('combobox', { name: 'Bộ lọc đã lưu', exact: true }),
+  ).not.toContainText('Private owner filter');
+});
 for (const pack of ['recruitment', 'education'])
   test(pack + ' links its typed domain records through the CRM form', async ({ page }, info) => {
     const f = await crmFixture(page, 'operator', pack);

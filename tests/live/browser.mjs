@@ -1,6 +1,6 @@
 import { chromium, expect } from '@playwright/test';
 
-export async function verifyBrowserCrm(origin, session, runId, fixtures) {
+export async function verifyBrowserCrm(origin, session, runId, fixtures, viewerSession) {
   if (origin !== 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
     throw new Error('Live browser fixtures are restricted to staging');
   const browser = await chromium.launch();
@@ -73,6 +73,38 @@ export async function verifyBrowserCrm(origin, session, runId, fixtures) {
     await expect(dialog.getByText('Browser note ' + runId, { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Mở lại', exact: true })).toBeVisible();
     await page.screenshot({ path: 'test-results/live-crm-staging.png', fullPage: true });
+    await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+    const privateView = 'Private owner filter ' + runId;
+    await page.getByRole('textbox', { name: 'Tên bộ lọc', exact: true }).fill(privateView);
+    await page.getByRole('button', { name: 'Lưu bộ lọc', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: 'Bộ lọc đã lưu', exact: true })).toContainText(
+      privateView,
+    );
+    const membership = await fetch(origin + '/api/admin/workspaces/' + workspace.id + '/members', {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer ' + session.access_token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ user_id: viewerSession.user.id, role: 'viewer' }),
+    });
+    if (!membership.ok) throw new Error('Browser viewer provisioning failed');
+    // Real Auth-issued second session, same workspace. Verify the SPA clears actor-specific caches.
+    await page.evaluate(
+      ({ viewerSession, workspaceId }) => {
+        const key = 'sb-aovpjmlrmdsrxjxexexu-auth-token';
+        localStorage.setItem(key, JSON.stringify(viewerSession));
+        localStorage.setItem('crm.workspace.' + viewerSession.user.id, workspaceId);
+        const channel = new BroadcastChannel(key);
+        channel.postMessage({ event: 'SIGNED_IN', session: viewerSession });
+        channel.close();
+      },
+      { viewerSession, workspaceId: workspace.id },
+    );
+    await expect(page.getByRole('button', { name: 'Tạo hồ sơ', exact: true })).toBeDisabled();
+    await expect(
+      page.getByRole('combobox', { name: 'Bộ lọc đã lưu', exact: true }),
+    ).not.toContainText(privateView);
   } finally {
     await browser.close();
   }

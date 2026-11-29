@@ -791,7 +791,7 @@ try {
       await verifyCrm(verified.access_token, users[1], users[2], activated.access_token);
       if (origin === 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
         await test('live browser provisions workspace and persists CRM edits, notes and follow-up after reload', () =>
-          verifyBrowserCrm(origin, verified, runId, fixtures));
+          verifyBrowserCrm(origin, verified, runId, fixtures, activated));
     });
   });
   console.log(
