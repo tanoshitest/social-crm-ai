@@ -77,6 +77,16 @@ const buckets = await accountRequest('/r2/buckets');
 if (!buckets.result.buckets.some((b) => b.name === resources.r2))
   await accountRequest('/r2/buckets', { name: resources.r2 });
 const r2_buckets = [{ binding: 'MEDIA_BUCKET', bucket_name: resources.r2 }];
+const namespaces = [];
+for (let page = 1; ; page++) {
+  const result = await accountRequest('/storage/kv/namespaces?per_page=100&page=' + page);
+  namespaces.push(...result.result);
+  if (result.result.length < 100) break;
+}
+const kvTitle = resources.oauth_kv_title;
+if (!kvTitle) throw new Error('Missing environment-specific OAuth KV mapping');
+let oauthKv = namespaces.find((n) => n.title === kvTitle);
+if (!oauthKv) oauthKv = (await accountRequest('/storage/kv/namespaces', { title: kvTitle })).result;
 const workflowName = resources.workflow ?? resources.worker + '-marketing';
 const jobsConfig = {
   name: resources.jobs_worker,
@@ -128,6 +138,7 @@ const builtConfig = JSON.parse(
 builtConfig.name = resources.worker;
 builtConfig.queues = { producers };
 builtConfig.r2_buckets = r2_buckets;
+builtConfig.kv_namespaces = [{ binding: 'OAUTH_KV', id: oauthKv.id }];
 builtConfig.workflows = [
   {
     binding: 'MARKETING_FLOW',

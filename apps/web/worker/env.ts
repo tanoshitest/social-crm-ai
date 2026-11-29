@@ -13,6 +13,7 @@ export interface Env {
   VAULT_ACTIVE_VERSION?: string;
   JOB_QUEUE?: Queue<{ job_id: string }>;
   MEDIA_BUCKET?: R2Bucket;
+  OAUTH_KV?: KVNamespace;
   MARKETING_FLOW?: Workflow<{ workspace_id: string; actor_id: string; plan_id: string }>;
 }
 export type Variables = {

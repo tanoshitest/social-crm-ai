@@ -71,6 +71,7 @@ for (const env of ['staging', 'production']) {
       input.workers_subdomain +
       '.workers.dev',
     workflow: input.app_prefix + '-' + env + '-marketing',
+    oauth_kv_title: input.app_prefix + '-' + env + '-oauth',
   };
 }
 requireValue(

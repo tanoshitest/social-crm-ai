@@ -1,8 +1,16 @@
 import { defineConfig } from 'vitest/config';
 export default defineConfig({
-  test: { include: ['tests/**/*.test.ts'], testTimeout: 15000 },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    testTimeout: 15000,
+    server: { deps: { inline: [/workers-oauth-provider/] } },
+  },
   resolve: {
     alias: {
+      'cloudflare:workers': new URL(
+        './tests/fixtures/cloudflare-workers.ts',
+        import.meta.url,
+      ).pathname.replace(/^\/(\w:)/, '$1'),
       '@crm/domain/marketing-repository': new URL(
         './packages/domain/src/marketing-repository.ts',
         import.meta.url,

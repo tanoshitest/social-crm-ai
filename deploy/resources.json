@@ -8,7 +8,8 @@
     "r2": "social-crm-ai-production-files",
     "origin": "https://social-crm-ai.tanomorivietnam.workers.dev",
     "jobs_origin": "https://social-crm-ai-jobs.tanomorivietnam.workers.dev",
-    "workflow": "social-crm-ai-marketing"
+    "workflow": "social-crm-ai-marketing",
+    "oauth_kv_title": "social-crm-ai-production-oauth"
   },
   "staging": {
     "supabase_ref": "aovpjmlrmdsrxjxexexu",
@@ -19,7 +20,8 @@
     "r2": "social-crm-ai-staging-files",
     "origin": "https://social-crm-ai-staging.tanomorivietnam.workers.dev",
     "jobs_origin": "https://social-crm-ai-jobs-staging.tanomorivietnam.workers.dev",
-    "workflow": "social-crm-ai-staging-marketing"
+    "workflow": "social-crm-ai-staging-marketing",
+    "oauth_kv_title": "social-crm-ai-staging-oauth"
   },
   "_installation": {
     "repository": "tanoshitest/social-crm-ai",

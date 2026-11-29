@@ -1471,3 +1471,109 @@ describe('Marketing editorial and publisher authority (local SQL, no live provid
     await expect(f.runtime('webhook.context', id)).rejects.toThrow('permission_denied');
   });
 });
+
+describe('OAuth consent and domain grant authority', () => {
+  async function oauth(action: string, id: string, payload: unknown = {}) {
+    await serviceIdentity();
+    return (
+      await db.query<{ result: RowResult }>('select trusted_oauth($1,$2,$3) as result', [
+        action,
+        id,
+        JSON.stringify(payload),
+      ])
+    ).rows[0].result;
+  }
+  async function request(digest: string) {
+    await oauth('request.create', digest, {
+      ip_digest: crypto.randomUUID(),
+      client_name: 'Client fixture',
+      request: {
+        clientId: 'client-fixture',
+        redirectUri: 'https://client.example.test/callback',
+        resource: 'https://crm.example.test/mcp',
+        scope: ['cases:read', 'content:draft'],
+        responseType: 'code',
+      },
+    });
+  }
+  async function consent(digest: string, workspace: string, scopes: string[]) {
+    await identity(admin, 'aal2');
+    return (
+      await db.query<{ result: RowResult }>('select oauth_consent($1,$2,$3,true) as result', [
+        digest,
+        workspace,
+        scopes,
+      ])
+    ).rows[0].result;
+  }
+  it('consumes consent once, rejects extra scopes and immediately blocks revoked domain context', async () => {
+    const f = await provision(),
+      digest = crypto.randomUUID();
+    await request(digest);
+    await expect(consent(digest, wb, ['cases:read'])).rejects.toThrow('permission_denied');
+    await expect(consent(digest, f.workspace, ['content:approve'])).rejects.toThrow(
+      'permission_denied',
+    );
+    const accepted = await consent(digest, f.workspace, ['content:draft']);
+    const g = accepted.grant as { id: string; key_id: string; bot_account_id: string };
+    await expect(consent(digest, f.workspace, ['content:draft'])).rejects.toThrow('not_found');
+    await oauth('activate', g.id);
+    const context = {
+      resource: 'https://crm.example.test/mcp',
+      client_id: 'client-fixture',
+      user_id: admin,
+    };
+    expect((await oauth('access', g.id, context)).id).toBe(g.id);
+    await expect(
+      oauth('access', g.id, { ...context, resource: 'https://other.example.test/mcp' }),
+    ).rejects.toThrow('unauthorized');
+    await expect(
+      oauth('access', g.id, { ...context, client_id: 'another-client' }),
+    ).rejects.toThrow('unauthorized');
+    await identity(b);
+    expect((await db.query('select id from oauth_grants where id=$1', [g.id])).rows).toHaveLength(
+      0,
+    );
+    await identity(admin, 'aal2');
+    await db.query('select oauth_revoke($1)', [g.id]);
+    await expect(oauth('access', g.id, context)).rejects.toThrow('unauthorized');
+    await expect(
+      db.query("select crm_mutate($1,$2,'bot',$3,'draft.create',$4,$5,$6)", [
+        f.workspace,
+        g.bot_account_id,
+        g.key_id,
+        JSON.stringify({ title: 'Blocked', body: 'Blocked', source_ids: [] }),
+        crypto.randomUUID(),
+        'a'.repeat(64),
+      ]),
+    ).rejects.toThrow('unauthorized');
+  });
+  it('blocks already issued context when membership changes and rejects expired consent', async () => {
+    const f = await provision(),
+      digest = crypto.randomUUID();
+    await request(digest);
+    const g = (await consent(digest, f.workspace, ['cases:read'])).grant as { id: string };
+    await oauth('activate', g.id);
+    await db.exec('reset role');
+    await db.query(
+      "update memberships set status='suspended' where workspace_id=$1 and user_id=$2",
+      [f.workspace, admin],
+    );
+    await expect(
+      oauth('access', g.id, {
+        resource: 'https://crm.example.test/mcp',
+        client_id: 'client-fixture',
+        user_id: admin,
+      }),
+    ).rejects.toThrow('unauthorized');
+    const expired = crypto.randomUUID();
+    await request(expired);
+    await db.exec('reset role');
+    await db.query(
+      "update private.oauth_requests set expires_at=now()-interval '1 second' where digest=$1",
+      [expired],
+    );
+    const other = await provision();
+    await expect(consent(expired, other.workspace, ['cases:read'])).rejects.toThrow('not_found');
+  });
+});

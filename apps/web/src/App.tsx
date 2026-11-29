@@ -48,6 +48,7 @@ import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, Modal }
 import { industryPacks, scopes } from '@crm/contracts';
 import { MuseSetup, AnalysisWorkbench } from './muse';
 import { MarketingWorkbench, ChannelManager } from './marketing';
+import { ConnectedBots, OAuthConsent } from './connected-bots';
 import { previewCsv, csvCell } from '@crm/connectors';
 import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
@@ -547,7 +548,9 @@ function WorkspaceApp({
             </div>
           )}
           <main className="workspace-content" key={workspace.id}>
-            {activeModule === 'admin' ? (
+            {location.pathname === '/oauth/consent' && !demo ? (
+              <OAuthConsent runtime={{ demo, session, workspace, notify: setToast }} />
+            ) : activeModule === 'admin' ? (
               <Admin />
             ) : module === 'overview' ? (
               <Overview onNavigate={navigate} />
@@ -2155,16 +2158,7 @@ function Developer() {
             BOT không cần gửi workspace ID: server suy ra từ key. Mutation cần thêm Idempotency-Key.
           </p>
         </section>
-        <section className="panel">
-          <div className="panel-title">
-            <h2>MCP & Connected Bots</h2>
-            <Badge tone="warning">Chưa kiểm chứng</Badge>
-          </div>
-          <p className="panel-description">
-            MCP chưa được bật. Các client Muse, Grok Bot, ChatGPT và Claude cần kiểm chứng connect,
-            read, write và revoke theo từng tài khoản.
-          </p>
-        </section>
+        <ConnectedBots runtime={r} />
       </div>
       <section className="panel">
         <div className="panel-title">

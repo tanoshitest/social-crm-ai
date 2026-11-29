@@ -42,6 +42,7 @@ import {
 } from '@crm/contracts';
 import { authenticate } from './auth';
 import { mountMarketing, mountMarketingWebhook } from './marketing';
+import { mountOAuthPublic, mountOAuthAuthenticated } from './oauth';
 import { JobsRepository, dispatchJobs } from '@crm/domain/jobs-repository';
 import { caseSort, caseCursorDecode, caseCursorEncode } from './pagination';
 import { requirePlatformAdmin, inviteUser, activationLink } from './auth-admin';
@@ -147,7 +148,9 @@ app.get('/api/config', (c) =>
   }),
 );
 app.get('/api/v1/openapi.json', (c) => c.json(openapi));
+mountOAuthPublic(app);
 app.use('/api/v1/*', authenticate);
+mountOAuthAuthenticated(app);
 mountMarketing(app);
 mountMarketingWebhook(app);
 app.use('/api/admin/*', authenticate);
@@ -181,7 +184,12 @@ app.get('/api/v1/capabilities', async (c) => {
     connectors: manifests,
     job_types: enabled ? ['source.analyze', 'crm.create_activity'] : [],
     jobs: { enabled, reason: enabled ? null : 'Chờ kích hoạt runtime' },
-    mcp: { status: 'UNVERIFIED', enabled: false },
+    mcp: {
+      status: 'UNVERIFIED',
+      enabled: !!c.env.OAUTH_KV,
+      auth: 'oauth2-pkce',
+      client_verification_required: true,
+    },
     automation: {
       enabled,
       workflows_bound: !!c.env.MARKETING_FLOW,
@@ -773,13 +781,6 @@ app.post('/api/admin/workspaces/:id/members/:userId/activation', async (c) =>
 );
 app.all('/api/*', () => {
   throw new AppError(404, 'not_found', 'API không tồn tại.');
-});
-app.all('/mcp', () => {
-  throw new AppError(
-    503,
-    'capability_unavailable',
-    'MCP chưa được bật; cần hoàn tất kiểm chứng P09.',
-  );
 });
 app.all('/.well-known/*', () => {
   throw new AppError(404, 'not_found', 'Chưa cấu hình discovery.');
