@@ -14,7 +14,7 @@
 | Trường | Giá trị ban đầu |
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
-| Commit đã kiểm chứng gần nhất | 3050983b9070077cfdd315268c82083f0cf85494 — CI 46254205095, staging Deploy 46254416760 và 19 live checks PASS |
+| Commit đã kiểm chứng gần nhất | 1f07488fe45a8c835862f0bc1ea325b80998b2df — CI 46255583625, staging Deploy 46255855759 và 19 live checks PASS |
 | Phase hiện tại | P01/P03 VERIFIED; P02 còn SMTP/auth lifecycle gate; P00 AI/source vẫn BLOCKED |
 | Task tiếp theo | Pilot CRM với dữ liệu của owner; hoàn tất SMTP/auth lifecycle và các phase AI/runtime khi đủ điều kiện |
 | Task đang thực hiện | P03 code/gates VERIFIED; phát hành cùng runtime CRM qua CI/CD main |
@@ -22,7 +22,7 @@
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
 | Blocker | BLK-001 RESOLVED; MFA admin production đã verified; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/pilot/restore |
-| Lệnh kiểm tra gần nhất và kết quả | CI: 50 tests + 45 E2E PASS; live staging 19 PASS gồm browser thật; migrate/deploy/smoke staging PASS |
+| Lệnh kiểm tra gần nhất và kết quả | CI: 50 tests + 48 E2E PASS; live staging 19 PASS gồm browser thật/account switch/export >1.000; staging deploy/smoke PASS; production CRM a116582 đã PASS |
 | Việc tiếp theo | Owner tạo workspace và sử dụng CRM; P02 SMTP/lifecycle, P04–P10 và pilot/restore vẫn còn gate; chưa nghiệm thu V1 đầy đủ |
 | Cập nhật gần nhất | 29/11/2026 — CRM-first đã verified; AI/automation/MCP/Meta chưa bật |
 
@@ -1965,3 +1965,4 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - a116582 đã deploy staging/production thành công qua 46254895291/46254920138; production /api/version trả đúng SHA/environment. CI main 46254706563 và develop 46254706493 PASS.
 - Rà export phát hiện giới hạn trả dòng của PostgREST có thể thấp hơn limit yêu cầu. 0778dec dùng count exact theo tenant và kiểm tra data.length=count; vượt 1.000 trả 422, không tạo CSV bị cắt. CI 46255153878 và staging Deploy 46255429502 PASS. Thêm live fixture 1.001 liên hệ để kiểm chứng giới hạn này.
 - SPA xóa mọi query riêng khi Auth chuyển actor, giữ config công khai; ngăn personal saved-view cache từ tài khoản trước còn hiện khi đổi user cùng workspace. Local browser regression PASS. Bổ sung live browser chuyển sang session viewer thật trong cùng workspace, kiểm tra role và private view cache. Chờ CI/live gate trên bản sửa cuối trước khi promote.
+- Kết quả cuối trên 1f07488: CI 46255583625 PASS (50 Vitest + 48 E2E), staging Deploy 46255855759 PASS. Live run 8451b546: 19 PASS, bổ sung dataset 1.001 contacts xác nhận oversized export trả 422 và owner → viewer bằng session Auth thật không giữ private filter cache; browser reload/note/task vẫn PASS. Fixture cleanup hoàn tất, không email. Promote cùng runtime lên main; pipeline kiểm tra lại và phát hành theo expected SHA.
