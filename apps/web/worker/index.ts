@@ -19,6 +19,7 @@ import {
   processingInput,
   channelInput,
   marketingCommand,
+  webhookSignature,
   casePatch,
   contactInput,
   contactPatch,
@@ -1022,8 +1023,9 @@ function buildOpenApiPaths() {
           in: 'header',
           required: true,
           schema: {
-            type: 'string',
-            description: 'Hex HMAC-SHA256 of timestamp + dot + exact UTF-8 body',
+            ...z.toJSONSchema(webhookSignature),
+            description:
+              'sha256= followed by hex HMAC-SHA256 of timestamp + dot + exact UTF-8 body',
           },
         },
       ],

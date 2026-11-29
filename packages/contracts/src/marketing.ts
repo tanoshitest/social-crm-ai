@@ -1,5 +1,6 @@
 import { z } from 'zod';
 const uuid = z.uuid();
+export const webhookSignature = z.string().regex(/^sha256=[a-f0-9]{64}$/);
 const model = z.string().regex(/^[a-zA-Z0-9._:/-]{1,150}$/);
 export const channelInput = z
   .object({

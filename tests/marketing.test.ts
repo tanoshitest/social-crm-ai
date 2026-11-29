@@ -148,6 +148,7 @@ describe('Marketing adapters (synthetic HTTP, not provider verification)', () =>
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('');
     expect(await verifyWebhook(secret, ts, body, signature, now)).toBe(true);
+    expect(await verifyWebhook(secret, ts, body, signature.slice(7), now)).toBe(false);
     expect(await verifyWebhook(secret, ts, body + ' ', signature, now)).toBe(false);
     expect(await verifyWebhook(secret, ts, body, signature, now + 301000)).toBe(false);
   });

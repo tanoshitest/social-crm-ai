@@ -1,6 +1,7 @@
 // Server adapters. Fixed provider hosts; secrets never travel in URLs or log messages.
 import { SignJWT, importPKCS8 } from 'jose';
 import type { ChannelConfig, SignalInput } from '@crm/contracts';
+import { webhookSignature } from '@crm/contracts';
 export class ConnectorError extends Error {
   constructor(
     public code: string,
@@ -355,7 +356,7 @@ export async function verifyWebhook(
   if (
     !/^\d{10}$/.test(timestamp) ||
     Math.abs(now / 1000 - Number(timestamp)) > 300 ||
-    !/^sha256=[a-f0-9]{64}$/.test(signature)
+    !webhookSignature.safeParse(signature).success
   )
     return false;
   const key = await crypto.subtle.importKey(

@@ -271,7 +271,7 @@ try {
       headers: {
         'Content-Type': 'application/json',
         'X-CRM-Timestamp': timestamp,
-        'X-CRM-Signature': sig,
+        'X-CRM-Signature': 'sha256=' + sig,
       },
       body: raw,
       signal: AbortSignal.timeout(20000),

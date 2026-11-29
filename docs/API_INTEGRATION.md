@@ -48,7 +48,7 @@ Command được mô tả trong OpenAPI từ Zod contract. Luồng chính: `plan
 
 `POST <CRM_ORIGIN>/api/hooks/<connection_id>` nhận JSON `{ "event_id": "unique-event-id", "items": [...] }`. Items dùng schema SignalBatch trong OpenAPI. Hệ thống nhận ghi connector_key là webhook. Khóa chống trùng theo connection/event_id; giữ event ID và nội dung ổn định khi retry.
 
-Gửi `X-CRM-Timestamp` là Unix seconds và `X-CRM-Signature` là hex HMAC-SHA256 của **timestamp + dấu chấm + nguyên văn UTF-8 body**. Cửa sổ chấp nhận 5 phút; tối đa 60 event/phút/connection. Disable connection hoặc khóa chủ credential sẽ chặn request tiếp theo.
+Gửi `X-CRM-Timestamp` là Unix seconds và `X-CRM-Signature` theo dạng **`sha256=<64 ký tự hex>`**. HMAC-SHA256 tính trên **timestamp + dấu chấm + nguyên văn UTF-8 body**. Cửa sổ chấp nhận 5 phút; tối đa 60 event/phút/connection. Disable connection hoặc khóa chủ credential sẽ chặn request tiếp theo.
 
 Ví dụ Node.js, secrets lấy từ môi trường:
 
@@ -56,7 +56,7 @@ Ví dụ Node.js, secrets lấy từ môi trường:
 import { createHmac, randomUUID } from 'node:crypto';
 const body = JSON.stringify({ event_id: randomUUID(), items: collectedItems });
 const timestamp = String(Math.floor(Date.now() / 1000));
-const signature = createHmac('sha256', process.env.CRM_WEBHOOK_SECRET)
+const signature = 'sha256=' + createHmac('sha256', process.env.CRM_WEBHOOK_SECRET)
   .update(timestamp + '.' + body).digest('hex');
 const response = await fetch(process.env.CRM_WEBHOOK_URL, {
   method: 'POST', body,
