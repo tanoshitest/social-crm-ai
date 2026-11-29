@@ -836,6 +836,43 @@ describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => 
 });
 
 describe('Muse durable jobs: local PostgreSQL authority, accounting and replay gates', () => {
+  it('leases outbox dispatch and recovers an abandoned producer without duplicating the accepted job', async () => {
+    const f = await analysisFixture(),
+      id = String((await f.admit()).job_id);
+    const claimed = (await jobAction('outbox.claim', id)) as unknown as {
+      id: string;
+      job_id: string;
+      lease: string;
+    }[];
+    expect(claimed).toHaveLength(1);
+    expect(await jobAction('outbox.claim', id)).toEqual([]);
+    await db.exec('reset role');
+    await db.query(
+      "update outbox_events set lease_until=now()-interval '1 second' where job_id=$1",
+      [id],
+    );
+    const recovered = (await jobAction('outbox.claim', id)) as unknown as {
+      id: string;
+      job_id: string;
+      lease: string;
+    }[];
+    expect(recovered[0].job_id).toBe(id);
+    expect(recovered[0].lease).not.toBe(claimed[0].lease);
+    await jobAction('outbox.sent', claimed[0].id, { lease: claimed[0].lease });
+    expect(
+      (
+        await db.query<{ dispatched_at: null }>(
+          'select dispatched_at from outbox_events where job_id=$1',
+          [id],
+        )
+      ).rows[0].dispatched_at,
+    ).toBeNull();
+    await jobAction('outbox.sent', recovered[0].id, { lease: recovered[0].lease });
+    expect(await jobAction('outbox.claim', id)).toEqual([]);
+    expect(
+      (await db.query('select id from jobs where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(1);
+  });
   it('defers accepted work during a runtime outage without dropping its budget or outbox', async () => {
     const f = await analysisFixture(),
       id = String((await f.admit()).job_id);

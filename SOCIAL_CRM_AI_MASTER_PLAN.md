@@ -14,17 +14,17 @@
 | Trường | Giá trị ban đầu |
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
-| Commit đã kiểm chứng gần nhất | 1f07488fe45a8c835862f0bc1ea325b80998b2df — CI 46255583625, staging Deploy 46255855759 và 19 live checks PASS |
+| Commit đã kiểm chứng gần nhất | 61199b0f3ab1ed8bd3458e90ca6a51d637a31f31 — CI 46263700621, staging Deploy 46263863142 và actual queue gate PASS; CRM live 19 PASS |
 | Phase hiện tại | P01/P03 VERIFIED; đang triển khai P04/P05 cho Muse REST → CRM → OpenAI; live AI/client còn gate |
-| Task tiếp theo | Pilot CRM với dữ liệu của owner; hoàn tất SMTP/auth lifecycle và các phase AI/runtime khi đủ điều kiện |
-| Task đang thực hiện | Muse key onboarding, explicit provider grant, source analysis cả CRM/content, durable outbox/Queues và CI runtime probe |
+| Task tiếp theo | Owner nhập/test OpenAI key, tạo Muse REST connector và gửi nguồn thật để đóng live AI/client gates; SMTP/pilot/restore còn mở |
+| Task đang thực hiện | Phát hành Muse REST onboarding + durable source analysis lên production bằng cùng code đã kiểm chứng staging; tiếp tục giữ live AI/client UNVERIFIED |
 | Task đã kiểm chứng gần nhất | P03-T01–T06 và G01–G03; P02-T05/T06, tenant/role/admin MFA và audit PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
 | Blocker | BLK-001 RESOLVED; MFA admin production đã verified; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/pilot/restore |
-| Lệnh kiểm tra gần nhất và kết quả | CI: 50 tests + 48 E2E PASS; live staging 19 PASS gồm browser thật/account switch/export >1.000; staging deploy/smoke PASS; production CRM a116582 đã PASS |
+| Lệnh kiểm tra gần nhất và kết quả | CI: 66 tests + 57 E2E PASS; local bổ sung outbox lease recovery; live staging 19 PASS; staging exact SHA/app+consumer smoke và actual Queue/BOT/replay/revoke PASS |
 | Việc tiếp theo | Owner tạo workspace và sử dụng CRM; P02 SMTP/lifecycle, P04–P10 và pilot/restore vẫn còn gate; chưa nghiệm thu V1 đầy đủ |
-| Cập nhật gần nhất | 29/11/2026 — CRM-first đã verified; AI/automation/MCP/Meta chưa bật |
+| Cập nhật gần nhất | 29/11/2026 — Muse REST và source-analysis runtime đã kiểm chứng staging; OpenAI thật cần key/test; automation tổng quát/MCP/Meta chưa bật |
 
 **Trạng thái hợp lệ:** `NOT_STARTED`, `IN_PROGRESS`, `READY_FOR_VERIFICATION`, `BLOCKED`, `VERIFIED`. Checkbox chỉ đánh `[x]` sau khi đã có bằng chứng đúng phạm vi của task/gate.
 
@@ -1973,3 +1973,5 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Migration 013 bổ sung policy/analysis/runtime và lease/accounting RPC chỉ dành service. UI tạo key Muse 3 scopes mặc định, copy connector prompt, chọn key OpenAI VERIFIED và consent; nguồn/analysis/job/usage lưu bền. Đề xuất tạo case/lưu draft cần human, không publish. Có ví dụ bridge không chứa secret tại examples/muse-bridge.mjs và hướng dẫn docs/muse-connector.md.
 - Local: 66 Vitest trong bộ hiện tại, 33 PGlite PASS; lint/typecheck/build PASS. Muse UI targeted 1366 PASS (tạo key một lần, default scopes, consent và human case/draft); CI sẽ kiểm tra toàn bộ ba viewport. Cloudflare consumer thực tế đang chờ release gate. Chưa đánh VERIFIED P04/P05 hoặc connected Muse/OpenAI từ mock.
 - f5749fd: CI 46263131290 PASS (66 Vitest, 57 E2E). Staging Deploy 46263289237 tạo queue/DLQ và deploy app/consumer thành công, smoke PASS nhưng runtime probe FAILED: Supabase bật safeupdate, singleton UPDATE không có WHERE trả 21000. Runtime vẫn false; không promote. Migration 013 đã áp dụng, sửa bằng migration 014 append-only thêm WHERE id=true; generated types lấy từ schema staging mới. Không cần đổi token CI.
+- 61199b0: CI 46263700621 PASS (66 Vitest + 57 E2E). Staging Deploy 46263863142 PASS: migrations 013–014, app/consumer exact SHA, smoke, actual Queues consumption, BOT source ingestion/replay, một activity duy nhất, key revoke và fixture cleanup. Queue job 28c68ad1-32df-4a23-9b14-e247bb411c87 succeeded/attempt 1, fixture suspended. Health app+jobs cùng SHA/environment. CRM live run 8133fd80: 19 checks PASS qua Cloudflare/Supabase/browser thật, không email, fixtures cleanup.
+- Local bổ sung regression producer bị gián đoạn: lease outbox hết hạn được claim lại, stale sender không đánh sent thay lease mới, vẫn một job. Muse UI đã PASS targeted cả 1366/1440/1920 và kiểm tra ảnh; raw key chỉ hiển thị một lần. Bản evidence kế tiếp không đổi runtime; phát hành staging rồi production theo exact SHA gate. Live Muse client/OpenAI vẫn UNVERIFIED; không đóng toàn bộ P04/P05 hoặc V1 từ synthetic queue proof.

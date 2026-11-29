@@ -29,7 +29,7 @@ Human JWT được xác minh bằng JWKS, issuer, audience, expiry và current m
 | Nguồn | Dữ liệu/endpoint | Quyền | Owner | Trạng thái / evidence |
 |---|---|---|---|---|
 | CSV | `/api/v1/signals/batch` | User + signals:write | Workspace owner | Contract/local test; chưa nhập nguồn thật |
-| BOT | REST v1 | Digest API key, scope, active creator | Workspace owner | Live staging import/create/read/replay/revoke PASS; job runtime chưa bật |
+| BOT/Muse | REST v1 Custom Connector | Digest API key, scope, active creator và explicit provider grant | Workspace owner | Staging ingestion/create/read/replay/revoke + actual Queues activity PASS; Muse client/OpenAI thật còn UNVERIFIED |
 | Webhook | Chưa đăng ký public endpoint | Signature provider + replay protection | Chủ nguồn | DISCONNECTED, không giả webhook đã chạy |
 | Meta Pages | Graph Page feed/comments/insights theo endpoint được duyệt | Page token + pages_read_engagement và quyền endpoint | Chủ app Meta chưa chỉ định | DISCONNECTED; không pin Graph version khi chưa test |
 | Meta Lead Ads | Webhook leadgen + retrieve lead | leads_retrieval, Page tasks, Leads Access Manager | Chủ app Meta chưa chỉ định | DISCONNECTED; App Review chưa bắt đầu |
@@ -45,7 +45,7 @@ App Review/Business Verification/non-app-role test chưa có bằng chứng. Kh�
 | staging | aovpjmlrmdsrxjxexexu | social-crm-ai-staging | staging |
 | production | hzwrkpwjcbkgbfougkor | social-crm-ai | production |
 
-Tài khoản Cloudflare: tanomorivietnam@gmail.com. Repository private: tanoshitest/social-crm-ai. Super admin yêu cầu: tanomorivietnam@gmail.com. Resource ID không phải secret. Queue/R2/OAuth KV chưa được provision; không tuyên bố đang chạy. Project cũ IKIGAI HUB không bị sửa.
+Tài khoản Cloudflare: tanomorivietnam@gmail.com. Repository private: tanoshitest/social-crm-ai. Super admin yêu cầu: tanomorivietnam@gmail.com. Resource ID không phải secret. Queues/DLQ staging đã được provision và actual consumer gate PASS trên 61199b0; production dùng cùng pipeline/gate khi promote. R2/OAuth KV chưa provision. Project cũ IKIGAI HUB không bị sửa.
 
 Tên secrets: CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, VAULT_KEYS, VAULT_ACTIVE_VERSION, APP_ORIGIN. Value chỉ ở secret manager/Windows DPAPI ngoài repository. Staging/production có mật khẩu DB và vault key khác nhau.
 
@@ -63,3 +63,7 @@ Kiểm chứng mới nhất: 50 Vitest PASS (24 PostgreSQL/PGlite), 48 desktop E
 Migrations 001–012 đã áp dụng staging và production qua GitHub Actions; production CRM a116582 deploy/smoke PASS ở run 46254920138. Hai bản sửa biên export/account cache đã verified staging trên runtime 1f07488 và được promote bằng pipeline main. Generated types lấy từ public schema staging sau migration 012. Public signup đã tắt, exact redirects đã cấu hình. Super admin production `tanomorivietnam@gmail.com` đã kích hoạt; Auth user detail xác nhận email confirmed và TOTP verified. Không có password mặc định hoặc OTP lưu trong source.
 
 P03 CRM đã VERIFIED theo master plan; P02 provisioning/audit đã verified, SMTP và toàn bộ auth lifecycle gate chưa đóng. User chọn CRM-first vì chưa có AI key. Chưa đạt: source/provider live gate, SMTP delivery, job/queue runtime, MCP client, scheduler offline, restore drill và pilot. BOT REST roundtrip có bằng chứng nhưng chưa đóng toàn bộ P05. Automation/MCP/Meta vẫn tắt.
+
+Cập nhật Muse: runtime 61199b0 đã PASS CI 46263700621 (66 Vitest + 57 E2E), Deploy staging 46263863142 và actual Queues/BOT/replay/revoke gate. Migrations 013–014 bổ sung processing policy, source analyses, durable admission/outbox/lease/accounting; migration 014 sửa Supabase safeupdate, giữ nguyên history 013. Generated types lấy lại từ public schema staging. Live CRM run 8133fd80 PASS 19 kiểm tra; không email. Thêm local regression outbox lease recovery. Hướng dẫn: [muse-connector.md](muse-connector.md). Các dòng bằng chứng cũ phía trên là lịch sử CRM-first; job runtime Muse đã được kiểm chứng trong phạm vi này, không thay cho live provider/client hay toàn bộ P05.
+
+Luồng mới: Owner tạo API key Muse → lưu trong credential store của Muse → Muse đẩy nguồn REST → CRM lưu gốc/URL/time và chống trùng → chỉ khi Owner chọn connection VERIFIED và bật consent thì BOT được grant để tự xếp job phân tích. UI nhận đề xuất nhu cầu/score, chủ đề và content; tạo case và lưu draft do người xác nhận. Không tự publish hoặc gọi fallback key. Unknown provider outcome giữ reservation, không tự chạy paid call lần nữa. Chưa có OpenAI key/source client thật để nghiệm thu live AI, nên P04/P05 vẫn IN_PROGRESS; automation tổng quát/MCP/Meta/pilot/restore còn gate.
