@@ -205,6 +205,36 @@ test('concurrent edit keeps the draft visible and requires explicit reload', asy
   await expect(dialog.getByLabel('Tên hồ sơ', { exact: true })).toHaveValue('Bản sửa chưa lưu');
   expect(f.record.version).toBe(1);
 });
+test('contact lookup searches beyond the initial page and keeps the selection when the search changes', async ({
+  page,
+}) => {
+  const f = await crmFixture(page),
+    older = { id: '60000000-0000-4000-8000-000000000009', name: 'Older contact' };
+  await page.route('**/api/v1/contacts?**', (route) =>
+    route.fulfill({
+      json: {
+        data: new URL(route.request().url()).searchParams.get('q') === 'Older' ? [older] : [],
+        next_cursor: null,
+      },
+    }),
+  );
+  await page.goto('/crm');
+  await page.getByRole('button', { name: 'Tạo hồ sơ', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Tên hồ sơ', { exact: true }).fill('Older contact case');
+  await dialog
+    .getByRole('textbox', { name: 'Tìm người liên hệ để chọn', exact: true })
+    .fill('Older');
+  await dialog.locator('select[name=contact_id]').selectOption(older.id);
+  await dialog
+    .getByRole('textbox', { name: 'Tìm người liên hệ để chọn', exact: true })
+    .fill('No match');
+  await expect(dialog.locator('select[name=contact_id]')).toHaveValue(older.id);
+  await dialog.getByRole('button', { name: 'Lưu thông tin', exact: true }).click();
+  await expect
+    .poll(() => f.writes.find((w) => w.path === '/api/v1/cases')?.data.contact_id)
+    .toBe(older.id);
+});
 
 test('viewer can read CRM but cannot edit, add notes, tasks or bulk update', async ({ page }) => {
   await crmFixture(page, 'viewer');

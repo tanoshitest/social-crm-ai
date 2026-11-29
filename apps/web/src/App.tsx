@@ -50,7 +50,13 @@ import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type 
 import { demoRows, demoWorkspaces } from './demo';
 import { PasswordActivation } from './security';
 import { AdminConsole } from './admin';
-import { CaseRecordForm, ContactRecordForm, useTeam, fieldLabels } from './crm-record';
+import {
+  CaseRecordForm,
+  ContactRecordForm,
+  ContactPicker,
+  useTeam,
+  fieldLabels,
+} from './crm-record';
 import { CaseWorkbenchTools, type CaseFilters } from './crm-tools';
 import { outcomeLabels } from './crm-record';
 type Workspace = { id: string; name: string; pack_key: string; timezone: string; role: string };
@@ -946,7 +952,11 @@ function Crm() {
       accessorKey: 'contact_id',
       header: 'Người liên hệ',
       cell: (i) =>
-        (contacts.data?.find((c) => c.id === i.getValue())?.name as string) ?? 'Chưa xác minh',
+        String(
+          i.row.original.contact_name ??
+            contacts.data?.find((c) => c.id === i.getValue())?.name ??
+            (i.getValue() ? 'Liên hệ đã liên kết' : 'Chưa xác minh'),
+        ),
     },
     {
       accessorKey: 'stage_id',
@@ -1177,7 +1187,8 @@ function Crm() {
                             <div className="card-contact">
                               <Contact size={14} />
                               {String(
-                                contacts.data?.find((c) => c.id === record.contact_id)?.name ??
+                                record.contact_name ??
+                                  contacts.data?.find((c) => c.id === record.contact_id)?.name ??
                                   'Chưa có thông tin liên hệ',
                               )}
                             </div>
@@ -2349,7 +2360,6 @@ function CreateDialog({
     [error, setError] = useState(''),
     pipelines = useRows('pipelines', kind === 'case' && open),
     stages = useRows('stages', kind === 'case' && open),
-    contacts = useRows('contacts', kind === 'case' && open),
     team = useTeam(r, kind === 'case' && open);
   const labels = {
     case: 'Tạo hồ sơ mới',
@@ -2466,16 +2476,7 @@ function CreateDialog({
               <Field label="Tên hồ sơ">
                 <input name="title" required maxLength={300} />
               </Field>
-              <Field label="Người liên hệ">
-                <select name="contact_id">
-                  <option value="">Chưa xác minh</option>
-                  {contacts.data?.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {text(c, 'name')}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <ContactPicker runtime={r} />
               <Field label="Giai đoạn">
                 <select
                   name="stage_id"

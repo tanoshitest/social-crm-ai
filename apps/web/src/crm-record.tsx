@@ -55,6 +55,73 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
     </label>
   );
 }
+export function ContactPicker({
+  runtime: r,
+  current,
+}: {
+  runtime: CrmRuntime;
+  current?: Row | null;
+}) {
+  const [search, setSearch] = useState(''),
+    [selected, setSelected] = useState(current?.id ?? ''),
+    [label, setLabel] = useState(current ? text(current, 'name') : 'Liên hệ đã chọn');
+  const options = useQuery({
+    queryKey: ['contact-options', r.workspace.id, search],
+    queryFn: async () =>
+      r.demo
+        ? demoRows('contacts', r.workspace.pack_key).filter((c) =>
+            text(c, 'name').toLowerCase().includes(search.toLowerCase()),
+          )
+        : (await api<{ data: Row[] }>('/v1/contacts?' + new URLSearchParams({ q: search }), r))
+            .data,
+  });
+  return (
+    <div className="field">
+      <Field label="Tìm người liên hệ để chọn">
+        <input
+          value={search}
+          maxLength={200}
+          placeholder="Gõ tên để tìm trong danh bạ"
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </Field>
+      <Field label="Người liên hệ">
+        <select
+          name="contact_id"
+          value={selected}
+          onChange={(e) => {
+            setSelected(e.target.value);
+            setLabel(
+              text(
+                options.data?.find((c) => c.id === e.target.value) ?? { id: '' },
+                'name',
+                'Liên hệ đã chọn',
+              ),
+            );
+          }}
+        >
+          <option value="">Chưa xác minh</option>
+          {!!selected && !options.data?.some((c) => c.id === selected) && (
+            <option value={selected}>{label}</option>
+          )}
+          {options.data?.map((c) => (
+            <option key={c.id} value={c.id}>
+              {text(c, 'name')}
+              {c.email ? ' · ' + String(c.email) : c.phone ? ' · ' + String(c.phone) : ''}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <small>
+        {options.isError
+          ? 'Không tải được danh bạ. Hãy thử lại.'
+          : options.isPending
+            ? 'Đang tìm liên hệ…'
+            : 'Tối đa 50 kết quả; nhập tên cụ thể để thu hẹp.'}
+      </small>
+    </div>
+  );
+}
 type Bundle = {
   contact?: Row | null;
   record: Row;
@@ -186,22 +253,16 @@ export function CaseRecordForm({
               <Field label="Tên hồ sơ">
                 <input name="title" defaultValue={text(record, 'title')} required maxLength={300} />
               </Field>
-              <Field label="Người liên hệ">
-                <select name="contact_id" defaultValue={String(record.contact_id ?? '')}>
-                  <option value="">Chưa xác minh</option>
-                  {contacts.data?.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {text(c, 'name')}
-                    </option>
-                  ))}
-                  {!!record.contact_id &&
-                    !contacts.data?.some((c) => c.id === record.contact_id) && (
-                      <option value={String(record.contact_id)}>
-                        {String(detail.data.contact?.name ?? 'Liên hệ đã liên kết')}
-                      </option>
-                    )}
-                </select>
-              </Field>
+              <ContactPicker
+                runtime={r}
+                current={
+                  detail.data.contact ??
+                  contacts.data?.find((c) => c.id === record.contact_id) ??
+                  (record.contact_id
+                    ? { id: String(record.contact_id), name: 'Liên hệ đã liên kết' }
+                    : null)
+                }
+              />
               <Field label="Giai đoạn">
                 <select name="stage_id" defaultValue={String(record.stage_id)}>
                   {[...(stages.data ?? [])]

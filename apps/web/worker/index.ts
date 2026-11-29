@@ -205,7 +205,30 @@ app.get('/api/v1/cases', async (c) => {
     p_after: after,
   });
   databaseError(error);
-  return c.json({ ...data, next_cursor: caseCursorEncode(data.next_cursor) });
+  const ids = [
+    ...new Set(
+      (data.data as { contact_id: string | null }[]).flatMap((row) =>
+        row.contact_id ? [row.contact_id] : [],
+      ),
+    ),
+  ];
+  const contacts = ids.length
+    ? await c
+        .get('db')
+        .from('contacts')
+        .select('id,name')
+        .eq('workspace_id', c.get('context').workspaceId)
+        .in('id', ids)
+    : { data: [], error: null };
+  databaseError(contacts.error);
+  return c.json({
+    ...data,
+    data: data.data.map((row: { contact_id: string | null }) => ({
+      ...row,
+      contact_name: contacts.data?.find((contact) => contact.id === row.contact_id)?.name ?? null,
+    })),
+    next_cursor: caseCursorEncode(data.next_cursor),
+  });
 });
 app.post('/api/v1/cases', async (c) => {
   requireScope(c.get('context'), 'cases:write');
