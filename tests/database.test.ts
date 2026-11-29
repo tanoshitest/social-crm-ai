@@ -1221,6 +1221,9 @@ describe('Marketing editorial and publisher authority (local SQL, no live provid
       (await db.query<{ status: string }>('select status from jobs where id=$1', [queued.job_id]))
         .rows[0].status,
     ).toBe('cancelled');
+    const editable = await f.read();
+    expect(editable.status).toBe('review');
+    expect(editable.quality).toBeNull();
   });
   it('does not let parallel research requests reserve budget or invoke paid work twice', async () => {
     const f = await editorialFixture();

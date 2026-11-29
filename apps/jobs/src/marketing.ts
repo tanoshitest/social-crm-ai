@@ -322,7 +322,15 @@ export async function executeMarketing(
           const result = await ai.write(key, w.provider.model, input);
           assertEvidence(result.output.source_ids, w.plan.source_ids);
           assertFacts(result.output.fact_references, w.brand.approved_facts);
-          await done(result);
+          await done({
+            ...result,
+            output: {
+              ...result.output,
+              body: [result.output.hook, result.output.body, result.output.cta]
+                .filter(Boolean)
+                .join('\n\n'),
+            },
+          });
         } else if (w.input.task === 'plan.check') {
           if (!w.content) throw new ConnectorError('invalid_evidence');
           const { data, error } = await repo.db
