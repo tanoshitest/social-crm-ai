@@ -14,17 +14,17 @@
 | Trường | Giá trị ban đầu |
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
-| Commit đã kiểm chứng gần nhất | 61199b0f3ab1ed8bd3458e90ca6a51d637a31f31 — CI 46263700621, staging Deploy 46263863142 và actual queue gate PASS; CRM live 19 PASS |
+| Commit đã kiểm chứng gần nhất | 37365fef032de80dd95db8693a72ad3119c34780 — CI 46274740988 và staging Deploy 46274947710 PASS; final release receipt tại /api/release |
 | Phase hiện tại | P01/P03 VERIFIED; P04–P09 đang triển khai/kiểm chứng marketing, MCP và bộ cài khách; chưa đóng live vendor/pilot gates |
-| Task tiếp theo | Owner nhập/test OpenAI key, tạo Muse REST connector và gửi nguồn thật để đóng live AI/client gates; SMTP/pilot/restore còn mở |
+| Task tiếp theo | Promote source/docs đã kiểm chứng staging lên main, kiểm tra production receipt và tạo ZIP/hash bàn giao; tiếp theo hoàn thiện các task còn mở |
 | Task đang thực hiện | Push toàn bộ code/docs, kiểm chứng staging với CRM/R2/Cron/MCP rồi promote cùng SHA qua GitHub Actions; đóng gói source cho khách |
-| Task đã kiểm chứng gần nhất | P03-T01–T06 và G01–G03; P02-T05/T06, tenant/role/admin MFA và audit PASS |
-| Trạng thái | IN_PROGRESS |
+| Task đã kiểm chứng gần nhất | P06-T01, P08-T04, P09-T01–T05: schema/tenant, offline Cron, real SDK MCP OAuth read/write/replay/revoke; xem checkpoint cuối file |
+| Trạng thái | IN_PROGRESS — 36/70 task VERIFIED (51,4%); chưa nghiệm thu V1 đầy đủ |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
 | Blocker | BLK-001 RESOLVED; MFA admin production đã verified; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/pilot/restore |
-| Lệnh kiểm tra gần nhất và kết quả | CI: 66 tests + 57 E2E PASS; local bổ sung outbox lease recovery; live staging 19 PASS; staging exact SHA/app+consumer smoke và actual Queue/BOT/replay/revoke PASS |
-| Việc tiếp theo | Owner tạo workspace và sử dụng CRM; P02 SMTP/lifecycle, P04–P10 và pilot/restore vẫn còn gate; chưa nghiệm thu V1 đầy đủ |
-| Cập nhật gần nhất | 29/11/2026 — Muse REST và source-analysis runtime đã kiểm chứng staging; OpenAI thật cần key/test; automation tổng quát/MCP/Meta chưa bật |
+| Lệnh kiểm tra gần nhất và kết quả | CI: 94 Vitest/SQL/SDK tests + 69 E2E PASS; staging: 19 live CRM checks + Queues/R2/Cron/MCP gates PASS; external vendor/host accounts chưa test |
+| Việc tiếp theo | Cài thử trong tài khoản khách; live AI/Muse/Meta/Sheets/video; Meta OAuth/Lead Ads, Playground/model discovery, workflow/variant/eval, privacy/retention/load/pilot/restore còn mở |
+| Cập nhật gần nhất | 29/11/2026 — marketing/MCP/customer installer đã có code, migrations 001–020 trên staging; tiếp tục phát hành qua Actions, không công bố V1 hoàn tất |
 
 **Trạng thái hợp lệ:** `NOT_STARTED`, `IN_PROGRESS`, `READY_FOR_VERIFICATION`, `BLOCKED`, `VERIFIED`. Checkbox chỉ đánh `[x]` sau khi đã có bằng chứng đúng phạm vi của task/gate.
 
@@ -1166,7 +1166,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P06-T01 — Mở rộng source_items/signals nền P03
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Mở rộng source_items/signals nền P03; tạo source_connections, metric_snapshots, cursor và ingestion runs, giữ API P05 tương thích.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1388,7 +1388,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P08-T04 — Hoàn thiện scheduler claim, timezone, missed-run policy, pause/resume/cancel và run-now
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Hoàn thiện scheduler claim, timezone, missed-run policy, pause/resume/cancel và run-now.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1466,7 +1466,7 @@ CRM gọi model bằng provider key do user nhập. Muse/Grok Bot/ChatGPT/Claude
 
 #### P09-T01 — Expose remote MCP qua HTTPS/Streamable HTTP, dùng protocol và SDK đã pin sau khi kiểm thử
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Expose remote MCP qua HTTPS/Streamable HTTP, dùng protocol và SDK đã pin sau khi kiểm thử.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1475,7 +1475,7 @@ CRM gọi model bằng provider key do user nhập. Muse/Grok Bot/ChatGPT/Claude
 
 #### P09-T02 — Ánh xạ tools: search_cases, create_case, import_signals, create_content_draft, start_job, get_job
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Ánh xạ tools: search_cases, create_case, import_signals, create_content_draft, start_job, get_job; tất cả gọi domain services hiện có.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1484,7 +1484,7 @@ CRM gọi model bằng provider key do user nhập. Muse/Grok Bot/ChatGPT/Claude
 
 #### P09-T03 — Dùng Cloudflare Workers OAuth Provider
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Dùng Cloudflare Workers OAuth Provider; authorization server dùng đăng nhập Supabase hiện có và consent chọn workspace/scopes. Bổ sung OAUTH_KV tách staging/production theo cấu hình thư viện; auth Worker có thể tách theo layout được kiểm thử. [S23]
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1493,7 +1493,7 @@ CRM gọi model bằng provider key do user nhập. Muse/Grok Bot/ChatGPT/Claude
 
 #### P09-T04 — Token/grant gắn audience/resource, user, workspace, scopes, expiry và trạng thái thu hồi
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Token/grant gắn audience/resource, user, workspace, scopes, expiry và trạng thái thu hồi; không chuyển provider key làm MCP token.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1502,7 +1502,7 @@ CRM gọi model bằng provider key do user nhập. Muse/Grok Bot/ChatGPT/Claude
 
 #### P09-T05 — Làm trang Connected Bots: client, workspace, quyền, last used, revoke
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Làm trang Connected Bots: client, workspace, quyền, last used, revoke; tài liệu cài đặt cho từng host.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -1985,3 +1985,12 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Tiến độ checklist tại checkpoint: 29/70 task VERIFIED (41,4%); task có code nhưng thiếu acceptance vẫn chưa tick. Đây là phần trăm task được nghiệm thu, không phải ước lượng số dòng code.
 - Còn thiếu code/acceptance: adapter model discovery/Playground/rotation đầy đủ; Meta OAuth/Lead Ads; brand schema/variant comparison/eval người kiểm; workflow versioning/classify/run diagnostics; privacy/delete/retention/alerts; SMTP lifecycle/load/pilot/restore. Provider bổ sung chưa được chọn. Live AI/Muse/Meta/Sheets/video và host MCP tài khoản đích vẫn UNVERIFIED.
 - Tài liệu: docs/INSTALLATION.md, CUSTOMER_GUIDE.md, API_INTEGRATION.md, ACCEPTANCE.md, RUNBOOK.md, IMPLEMENTATION.md. Chưa công bố V1 đã go-live đầy đủ.
+
+
+### Checkpoint release marketing/MCP đã kiểm chứng staging
+
+- CI 46274740988/46275265237: 94 tests + 69 E2E, lint/typecheck/audit/build PASS. Staging Deploy 46274947710 PASS trên 37365fe; 19 live CRM checks, actual Queue/Muse REST replay/revoke, source-to-case run-now/replay, offline Cron, private R2 và real MCP SDK 2.4.0 connect/read/write/replay/revoke; refresh sau revoke bị chặn. Không gọi AI/Meta/Google/Replicate hoặc gửi email trong gate.
+- Generated public types lấy từ staging sau 018; 019–020 chỉ bổ sung private triggers. Migrations 001–020 đã áp dụng staging qua Actions. R2, Workflows và OAuth KV đã provision riêng staging. Workflow có AI/chờ duyệt thật còn cần provider key.
+- P06-T01, P08-T04, P09-T01, P09-T02, P09-T03, P09-T04, P09-T05 VERIFIED theo các gate trên; P09 vẫn IN_PROGRESS vì compatibility của các host đích còn UNVERIFIED. Auth/permission tests dùng SDK thật và tài khoản fixture trên endpoint public, không coi là đã kết nối Muse/Grok/ChatGPT/Claude của khách.
+- 36/70 task VERIFIED = 51,4% theo số lượng task, không quy đổi dòng code hoặc checkbox gate thành task. Các task nhiều phần chỉ tick khi đạt toàn bộ acceptance. Dữ liệu thật/provider model/SMTP/pilot/restore còn blocker; conditional provider bổ sung chưa chọn vẫn để trống.
+- Signed webhook gate bổ sung trong c1bc7bf; release cuối chạy lại CI/staging/production cùng SHA. Bằng chứng cuối cùng là /api/release trên đúng environment với verified=true và run_id trỏ Actions, cùng SHA trong gói source/HANDOFF.json.

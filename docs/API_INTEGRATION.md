@@ -80,8 +80,10 @@ Tools: `search_cases`, `create_case`, `import_signals`, `create_content_draft`, 
 
 | Client | Trạng thái nghiệm thu |
 |---|---|
-| SDK TypeScript 2.4.0 | CI kiểm tra protocol/permission; release gate kiểm tra endpoint thật connect/read/write/replay/revoke |
+| SDK TypeScript 2.4.0 | VERIFIED 29/11/2026: CI và staging 46274947710; endpoint thật connect/read/write/replay/revoke, fixture do CI quản lý |
 | Muse REST Custom Connector | API/bridge có code; còn cần Muse thật của chủ tài khoản |
 | Muse/Grok/ChatGPT/Claude MCP | Chưa kiểm chứng tài khoản đích; không công bố VERIFIED |
+
+Phiên bản/plan của các host chưa được chủ tài khoản cung cấp nên để UNKNOWN. Kết quả SDK không thay kết quả thử trên từng host/tài khoản khách.
 
 Thông tin mẫu không phải credential. Khách chạy lại [ACCEPTANCE.md](ACCEPTANCE.md) trên bản cài đặt riêng trước khi sử dụng cho dữ liệu thật.
