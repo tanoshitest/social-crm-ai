@@ -12,7 +12,7 @@ export const authenticate = createMiddleware<{ Bindings: Env; Variables: Variabl
       key = c.env.SUPABASE_ANON_KEY;
     if (!url || !key)
       throw new AppError(503, 'setup_required', 'Môi trường chưa cấu hình Supabase.');
-    const token = c.req.header('Authorization')?.replace(/^Bearer /, '');
+  const token = /^Bearer (\S+)$/.exec(c.req.header('Authorization') ?? '')?.[1];
     if (!token) throw new AppError(401, 'unauthorized', 'Vui lòng đăng nhập.');
     if (token.startsWith('crm_')) {
       if (!c.env.SUPABASE_SERVICE_ROLE_KEY)

@@ -48,6 +48,7 @@ import { industryPacks, scopes } from '@crm/contracts';
 import { previewCsv } from '@crm/connectors';
 import { api, auth, setupAuth, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
+import { PasswordActivation, MfaPanel } from './security';
 type Workspace = { id: string; name: string; pack_key: string; timezone: string; role: string };
 type Runtime = {
   demo: boolean;
@@ -137,6 +138,7 @@ export function App() {
         }}
       />
     );
+  if (!demo && session && location.pathname.startsWith('/auth/')) return <PasswordActivation />;
   return (
     <WorkspaceApp
       session={session}
@@ -304,10 +306,20 @@ function WorkspaceApp({
     queryKey: ['workspaces', session?.user.id, demo],
     queryFn: async () => {
       if (demo) return demoWorkspaces;
-      const result = await api<{ data: { role: string; workspaces: Workspace }[] }>(
-        '/v1/workspaces',
-        { session },
-      );
+      const result = await api<{
+        data: { role: string; workspaces: Workspace }[];
+        platform_admin: boolean;
+      }>('/v1/workspaces', { session });
+      if (!result.data.length && result.platform_admin)
+        return [
+          {
+            id: 'platform',
+            name: 'Quản trị nền tảng',
+            role: 'platform_admin',
+            pack_key: 'sales',
+            timezone: 'Asia/Ho_Chi_Minh',
+          },
+        ];
       return result.data
         .filter((m) => m.workspaces)
         .map((m) => ({ ...m.workspaces, role: m.role }));
@@ -349,7 +361,8 @@ function WorkspaceApp({
         />
       </div>
     );
-  const active = modules.find((m) => m.id === module) ?? modules[0];
+  const activeModule = workspace.id === 'platform' ? 'admin' : module;
+  const active = modules.find((m) => m.id === activeModule) ?? modules[0];
   return (
     <RuntimeContext.Provider value={{ demo, session, workspace, notify: setToast }}>
       <div className="app-shell">
@@ -461,7 +474,9 @@ function WorkspaceApp({
             </div>
           )}
           <main className="workspace-content" key={workspace.id}>
-            {module === 'overview' ? (
+            {activeModule === 'admin' ? (
+              <Admin />
+            ) : module === 'overview' ? (
               <Overview onNavigate={navigate} />
             ) : module === 'crm' ? (
               <Crm />
@@ -2104,6 +2119,7 @@ function Admin() {
           </Button>
         }
       />
+      {!r.demo && <MfaPanel />}
       {r.demo ? (
         <div className="notice">
           Màn quản trị yêu cầu tài khoản thật, platform role và MFA. Bản minh họa không cấp quyền

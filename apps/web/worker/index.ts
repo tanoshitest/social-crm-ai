@@ -144,14 +144,22 @@ app.get('/api/v1/workspaces', async (c) => {
     .eq('user_id', c.get('userId'))
     .eq('status', 'active');
   databaseError(error);
-  return c.json({ data });
+  const { data: platformRole, error: platformError } = await c
+    .get('db')
+    .from('platform_admins')
+    .select('user_id')
+    .eq('user_id', c.get('userId'))
+    .maybeSingle();
+  databaseError(platformError);
+  return c.json({ data, platform_admin: !!platformRole });
 });
 app.get('/api/v1/me', (c) => c.json(c.get('context')));
 app.get('/api/v1/capabilities', (c) =>
   c.json({
     scopes: c.get('context').effectiveScopes,
     connectors: manifests,
-    job_types: ['content.generate', 'crm.create_activity'],
+    job_types: [],
+    jobs: { enabled: false, reason: 'P05 runtime chưa được kiểm chứng' },
     mcp: { status: 'UNVERIFIED', enabled: false },
     automation: { enabled: false, reason: 'P08 runtime chưa được kiểm chứng' },
     publishing: { enabled: false },
@@ -249,7 +257,7 @@ app.post('/api/v1/content/:id/:action', async (c) => {
 });
 app.post('/api/v1/jobs', async (c) => {
   requireScope(c.get('context'), 'jobs:create');
-  return c.json(await write(c, 'job.create', await body(c, jobInput)), 202);
+  throw new AppError(422, 'capability_unavailable', 'Job runtime chưa được bật.');
 });
 app.get('/api/v1/jobs/:id', async (c) => {
   requireScope(c.get('context'), 'jobs:read');
