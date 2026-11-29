@@ -72,6 +72,24 @@ export class TrustedMachineRepository {
       .order('id')
       .limit(50);
   }
+  async runtimeAvailable() {
+    const { data, error } = await this.db.rpc('job_runtime_available');
+    databaseError(error);
+    return data === true;
+  }
+  async getAnalysis(id: string) {
+    const { data, error } = await this.db
+      .from('source_analyses')
+      .select('*')
+      .eq('workspace_id', this.context.workspaceId)
+      .eq('actor_id', this.context.actorId)
+      .eq('actor_type', 'bot')
+      .eq('id', id)
+      .maybeSingle();
+    databaseError(error);
+    if (!data) throw new AppError(404, 'not_found', 'Không tìm thấy phân tích.');
+    return data;
+  }
   async getJob(id: string) {
     const { data, error } = await this.db
       .from('jobs')

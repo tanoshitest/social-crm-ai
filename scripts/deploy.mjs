@@ -6,6 +6,28 @@ if (!['production', 'staging'].includes(target)) throw new Error('Explicit envir
 if (process.env.DEPLOY_ENV !== target || process.env.GITHUB_ACTIONS !== 'true')
   throw new Error('Deploy only through target GitHub Actions environment');
 const resources = JSON.parse(await readFile('deploy/resources.json', 'utf8'))[target];
+// Resource names come only from the reviewed environment map.
+const queueBase = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/queues`;
+async function queueRequest(path, body) {
+  const response = await fetch(queueBase + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN,
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success)
+    throw new Error(
+      'Cloudflare Queues provisioning failed: HTTP ' +
+        response.status +
+        ', codes ' +
+        (data.errors ?? []).map((e) => e.code).join(',') +
+        '. Check account Queues Write permission and availability.',
+    );
+  return data;
+}
 function run(args, { cwd = process.cwd(), input } = {}) {
   return new Promise((yes, no) => {
     const p = spawn(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', args, {
@@ -18,11 +40,63 @@ function run(args, { cwd = process.cwd(), input } = {}) {
     p.on('error', no);
   });
 }
+const existingQueues = [];
+for (let page = 1; ; page++) {
+  const data = await queueRequest('?per_page=100&page=' + page);
+  existingQueues.push(...data.result);
+  if (data.result.length < 100) break;
+}
+for (const queue_name of [resources.queue, resources.dlq]) {
+  if (!existingQueues.some((q) => q.queue_name === queue_name))
+    await queueRequest('', { queue_name });
+}
+const producers = [{ binding: 'JOB_QUEUE', queue: resources.queue }];
+const jobsConfig = {
+  name: resources.jobs_worker,
+  main: './src/index.ts',
+  compatibility_date: '2025-11-28',
+  compatibility_flags: ['nodejs_compat'],
+  workers_dev: true,
+  observability: { enabled: true },
+  vars: {
+    APP_ENV: target,
+    RELEASE_SHA: process.env.RELEASE_SHA,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+  },
+  queues: {
+    producers,
+    consumers: [
+      {
+        queue: resources.queue,
+        max_batch_size: 1,
+        max_batch_timeout: 1,
+        max_retries: 10,
+        max_concurrency: 3,
+        retry_delay: 30,
+        dead_letter_queue: resources.dlq,
+      },
+    ],
+  },
+  triggers: { crons: ['* * * * *'] },
+};
+const jobsPath = resolve('apps/jobs/.wrangler-deploy.json');
+await writeFile(jobsPath, JSON.stringify(jobsConfig));
+const jobsSecrets = JSON.stringify(
+  Object.fromEntries(
+    ['SUPABASE_SERVICE_ROLE_KEY', 'VAULT_KEYS'].map((name) => [name, process.env[name]]),
+  ),
+);
+await run(
+  ['--filter', '@crm/jobs', 'exec', 'wrangler', 'secret', 'bulk', '--name', resources.jobs_worker],
+  { input: jobsSecrets },
+);
+await run(['--filter', '@crm/jobs', 'exec', 'wrangler', 'deploy', '--config', jobsPath]);
 // Vite emits the artifact config; derive runtime config without changing the reviewed source.
 const builtConfig = JSON.parse(
   await readFile('apps/web/dist/social_crm_ai_local/wrangler.json', 'utf8'),
 );
 builtConfig.name = resources.worker;
+builtConfig.queues = { producers };
 builtConfig.vars = {
   APP_ENV: target,
   RELEASE_SHA: process.env.RELEASE_SHA,
@@ -48,4 +122,5 @@ await run(
 );
 await run(['--filter', '@crm/web', 'exec', 'wrangler', 'deploy', '--config', configPath]);
 console.log('App deployed from reviewed build at ' + process.env.RELEASE_SHA);
-// Jobs Worker is deliberately excluded until P05 runtime/consumer gates are verified.
+await run(['smoke']);
+await run(['exec', 'node', 'scripts/verify-jobs.mjs']);

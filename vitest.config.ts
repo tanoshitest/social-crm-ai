@@ -11,6 +11,10 @@ export default defineConfig({
         './packages/domain/src/database.ts',
         import.meta.url,
       ).pathname.replace(/^\/(\w:)/, '$1'),
+      '@crm/domain/jobs-repository': new URL(
+        './packages/domain/src/jobs-repository.ts',
+        import.meta.url,
+      ).pathname.replace(/^\/(\w:)/, '$1'),
       '@crm/domain/vault': new URL(
         './packages/domain/src/vault.ts',
         import.meta.url,

@@ -137,6 +137,74 @@ export const generatedDraft = z
     fact_references: z.array(z.string().max(300)),
   })
   .strict();
+export const sourceAnalysis = z
+  .object({
+    summary: z.string().max(3000),
+    leads: z
+      .array(
+        z
+          .object({
+            source_id: uuid,
+            title: z.string().min(1).max(300),
+            need: z.string().max(1000),
+            score: z.number().int().min(0).max(100),
+            reason: z.string().max(1000),
+          })
+          .strict(),
+      )
+      .max(10),
+    topics: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(200),
+            summary: z.string().max(1500),
+            source_ids: z.array(uuid).min(1).max(10),
+          })
+          .strict(),
+      )
+      .max(5),
+    drafts: z
+      .array(
+        z
+          .object({
+            title: z.string().min(1).max(300),
+            body: z.string().min(1).max(6000),
+            source_ids: z.array(uuid).min(1).max(10),
+            fact_references: z.array(z.string().max(1000)).max(20),
+          })
+          .strict(),
+      )
+      .max(2),
+  })
+  .strict();
+export type SourceAnalysis = z.infer<typeof sourceAnalysis>;
+export const analysisInput = z
+  .object({
+    provider_connection_id: uuid,
+    source_ids: z
+      .array(uuid)
+      .min(1)
+      .max(10)
+      .refine((ids) => new Set(ids).size === ids.length),
+    brand_profile_id: uuid.nullable().optional(),
+    goal: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .default('Phân loại nhu cầu CRM, phân tích chủ đề và gợi ý nội dung có dẫn nguồn.'),
+  })
+  .strict();
+export const processingInput = z
+  .object({
+    bot_account_id: uuid,
+    provider_connection_id: uuid,
+    enabled: z.boolean(),
+    goal: z.string().trim().min(1).max(2000),
+    brand_profile_id: uuid.nullable().optional(),
+  })
+  .strict();
 export const jobInput = z.discriminatedUnion('type', [
   z
     .object({

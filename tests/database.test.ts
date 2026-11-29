@@ -26,6 +26,120 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.close();
 });
+async function serviceIdentity() {
+  await db.exec(
+    'reset role;select set_config(\'request.jwt.claims\',\'{"role":"service_role"}\',false);set role service_role',
+  );
+}
+async function jobAction(action: string, id: string | null = null, payload: unknown = {}) {
+  await serviceIdentity();
+  return (
+    await db.query<{ result: RowResult }>('select trusted_jobs($1,$2,$3) as result', [
+      action,
+      id,
+      JSON.stringify(payload),
+    ])
+  ).rows[0].result;
+}
+async function analysisFixture() {
+  const f = await provision();
+  await f.act('signals.import', {
+    items: [
+      {
+        connector_key: 'bot',
+        external_namespace: 'muse-fixture',
+        external_id: 'one',
+        text: 'Need a CRM',
+        observed_at: new Date().toISOString(),
+      },
+    ],
+  });
+  const source = (
+    await db.query<{ id: string }>('select id from source_items where workspace_id=$1', [
+      f.workspace,
+    ])
+  ).rows[0].id;
+  await db.exec('reset role');
+  const connection = (
+    await db.query<{ id: string }>(
+      "insert into provider_connections(id,workspace_id,owner_user_id,label,provider,model,masked_key,status) values(gen_random_uuid(),$1,$2,'Mock only','openai','mock','masked','VERIFIED') returning id",
+      [f.workspace, admin],
+    )
+  ).rows[0].id;
+  await db.query(
+    "insert into private.credentials(workspace_id,connection_id,ciphertext,nonce,key_version) values($1,$2,'mock','mock','1')",
+    [f.workspace, connection],
+  );
+  await jobAction('heartbeat', null, { sha: 'test' });
+  await jobAction('activate', null, { enabled: true });
+  const key = (
+    await db.query<{ result: { id: string; bot_account_id: string } }>(
+      "select trusted_integration($1,$2,'key.create',$3) as result",
+      [
+        f.workspace,
+        admin,
+        JSON.stringify({
+          name: 'Muse fixture',
+          prefix: 'fixture',
+          digest: crypto.randomUUID(),
+          scopes: ['signals:write', 'jobs:create', 'jobs:read'],
+          expires_at: new Date(Date.now() + 86400000).toISOString(),
+        }),
+      ],
+    )
+  ).rows[0].result;
+  const payload = {
+    provider_connection_id: connection,
+    source_ids: [source],
+    goal: 'Both CRM and content',
+  };
+  async function admit(requestKey = crypto.randomUUID(), extra = {}) {
+    await identity(admin, 'aal2');
+    return (
+      await db.query<{ result: RowResult }>(
+        "select crm_mutate($1,$2,'user',null,'source.analyze',$3,$4,repeat('a',64)) as result",
+        [f.workspace, admin, JSON.stringify({ ...payload, ...extra }), requestKey],
+      )
+    ).rows[0].result;
+  }
+  async function configure(enabled = true) {
+    await identity(admin, 'aal2');
+    return db.query('select set_processing_policy($1,$2)', [
+      f.workspace,
+      JSON.stringify({
+        bot_account_id: key.bot_account_id,
+        provider_connection_id: connection,
+        enabled,
+        goal: payload.goal,
+      }),
+    ]);
+  }
+  async function importBot(externalId: string, requestKey = crypto.randomUUID()) {
+    await serviceIdentity();
+    return (
+      await db.query<{
+        result: { processing: { status: string; error_code?: string; jobs: { job_id: string }[] } };
+      }>("select crm_mutate($1,$2,'bot',$3,'signals.import',$4,$5,repeat('a',64)) as result", [
+        f.workspace,
+        key.bot_account_id,
+        key.id,
+        JSON.stringify({
+          items: [
+            {
+              connector_key: 'bot',
+              external_namespace: 'muse-fixture',
+              external_id: externalId,
+              text: 'Source ' + externalId,
+              observed_at: new Date().toISOString(),
+            },
+          ],
+        }),
+        requestKey,
+      ])
+    ).rows[0].result;
+  }
+  return { ...f, source, connection, payload, key, admit, configure, importBot };
+}
 async function provision(pack: 'education' | 'recruitment' | 'sales' = 'sales') {
   await identity(admin, 'aal2');
   const workspace = (
@@ -718,5 +832,198 @@ describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => 
         course_id: courses[0].id,
       }),
     ).rejects.toThrow('invalid_guardian');
+  });
+});
+
+describe('Muse durable jobs: local PostgreSQL authority, accounting and replay gates', () => {
+  it('defers accepted work during a runtime outage without dropping its budget or outbox', async () => {
+    const f = await analysisFixture(),
+      id = String((await f.admit()).job_id);
+    await jobAction('activate', null, { enabled: false });
+    expect((await jobAction('acquire', id)).retry_after).toBe(60);
+    expect(
+      (await db.query<{ status: string }>('select status from jobs where id=$1', [id])).rows[0]
+        .status,
+    ).toBe('queued');
+    expect(
+      (
+        await db.query<{ state: string }>('select state from budget_reservations where job_id=$1', [
+          id,
+        ])
+      ).rows[0].state,
+    ).toBe('reserved');
+    await jobAction('activate', null, { enabled: true });
+  });
+  it('commits a deterministic activity exactly once even when the queue delivers twice', async () => {
+    const f = await provision(),
+      record = await f.create();
+    await jobAction('heartbeat', null, { sha: 'test' });
+    await jobAction('activate', null, { enabled: true });
+    await identity(admin, 'aal2');
+    const job = await f.act('job.create', {
+      type: 'crm.create_activity',
+      schema_version: 1,
+      input: { case_id: record.id, title: 'Exactly once', due_at: new Date().toISOString() },
+    });
+    const id = String(job.job_id),
+      work = await jobAction('acquire', id);
+    const result = await jobAction('finish', id, { lease: work.lease_token });
+    expect(result.id).toBeTruthy();
+    expect((await jobAction('acquire', id)).skip).toBe(true);
+    expect(
+      (await db.query('select id from activities where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(1);
+  });
+  it('denies authenticated users access to service runtime controls', async () => {
+    await identity(admin, 'aal2');
+    await expect(
+      db.exec("select trusted_jobs('activate',null,'{\"enabled\":true}')"),
+    ).rejects.toThrow('permission denied');
+    await db.exec('reset role;update private.job_runtime set enabled=true,heartbeat=null');
+    expect(
+      (await db.query<{ ready: boolean }>('select job_runtime_available() as ready')).rows[0].ready,
+    ).toBe(false);
+  });
+  it('admits one job/reservation/outbox atomically and rejects changed idempotent payloads or foreign evidence', async () => {
+    const f = await analysisFixture(),
+      key = crypto.randomUUID();
+    const first = await f.admit(key),
+      replay = await f.admit(key);
+    expect(replay.job_id).toBe(first.job_id);
+    await expect(f.admit(key, { goal: 'Different' })).rejects.toThrow('idempotency_conflict');
+    await expect(
+      f.admit(crypto.randomUUID(), { source_ids: [crypto.randomUUID()] }),
+    ).rejects.toThrow('invalid_evidence');
+    await serviceIdentity();
+    for (const table of ['jobs', 'budget_reservations', 'outbox_events'])
+      expect(
+        (await db.query(`select id from public.${table} where workspace_id=$1`, [f.workspace]))
+          .rows,
+      ).toHaveLength(1);
+    await identity(b);
+    expect(
+      (await db.query('select id from jobs where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(0);
+  });
+  it('holds unknown provider outcomes and never acquires the paid call twice', async () => {
+    const f = await analysisFixture(),
+      job = await f.admit(),
+      id = String(job.job_id);
+    const work = await jobAction('acquire', id);
+    expect((await jobAction('acquire', id)).retry_after).toBe(30);
+    await jobAction('provider.start', id, { lease: work.lease_token });
+    await db.exec('reset role');
+    await db.query("update jobs set lease_until=now()-interval '1 second' where id=$1", [id]);
+    expect((await jobAction('acquire', id)).skip).toBe(true);
+    expect(
+      (await db.query<{ status: string }>('select status from jobs where id=$1', [id])).rows[0]
+        .status,
+    ).toBe('reconciliation_required');
+    expect(
+      (
+        await db.query<{ state: string }>('select state from budget_reservations where job_id=$1', [
+          id,
+        ])
+      ).rows[0].state,
+    ).toBe('reconciliation_required');
+  });
+  it('retries a known 429 and settles only once with actual usage and validated results', async () => {
+    const f = await analysisFixture(),
+      id = String((await f.admit()).job_id);
+    let work = await jobAction('acquire', id);
+    await jobAction('provider.start', id, { lease: work.lease_token });
+    await jobAction('error', id, {
+      lease: work.lease_token,
+      code: 'provider_rate_limited',
+      retryable: true,
+      unknown: false,
+    });
+    expect(
+      (await db.query<{ status: string }>('select status from jobs where id=$1', [id])).rows[0]
+        .status,
+    ).toBe('retry_scheduled');
+    await db.exec('reset role');
+    await db.query('update jobs set next_attempt_at=now() where id=$1', [id]);
+    work = await jobAction('acquire', id);
+    const result = await jobAction('finish', id, {
+      lease: work.lease_token,
+      analysis: { summary: 'Fixture', leads: [], topics: [], drafts: [] },
+      input_tokens: 20,
+      output_tokens: 30,
+    });
+    expect(result.analysis_id).toBeTruthy();
+    expect((await jobAction('acquire', id)).skip).toBe(true);
+    expect(
+      (
+        await db.query<{ actual_units: number; state: string }>(
+          'select actual_units,state from budget_reservations where job_id=$1',
+          [id],
+        )
+      ).rows[0],
+    ).toEqual({ actual_units: 50, state: 'settled' });
+    expect(
+      (await db.query('select id from usage_events where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(1);
+    await identity(b);
+    expect(
+      (await db.query('select * from source_analyses where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(0);
+  });
+  it('requires explicit connection consent and cancels queued work when its key is revoked', async () => {
+    const f = await analysisFixture();
+    const unconfigured = await f.importBot('before');
+    expect(unconfigured.processing.status).toBe('disabled');
+    await f.configure();
+    const imported = await f.importBot('after'),
+      id = imported.processing.jobs[0].job_id;
+    expect(imported.processing.status).toBe('queued');
+    await db.query('select trusted_integration($1,$2,$3,$4)', [
+      f.workspace,
+      admin,
+      'key.revoke',
+      JSON.stringify({ id: f.key.id }),
+    ]);
+    expect((await jobAction('acquire', id)).skip).toBe(true);
+    expect(
+      (await db.query<{ status: string }>('select status from jobs where id=$1', [id])).rows[0]
+        .status,
+    ).toBe('cancelled');
+    expect(
+      (
+        await db.query<{ state: string }>('select state from budget_reservations where job_id=$1', [
+          id,
+        ])
+      ).rows[0].state,
+    ).toBe('released');
+  });
+  it('keeps source data when budget blocks automatic processing and does not create orphan jobs', async () => {
+    const f = await analysisFixture();
+    await f.configure();
+    await db.exec('reset role');
+    await db.query('update workspaces set monthly_budget_units=0 where id=$1', [f.workspace]);
+    const imported = await f.importBot('budget-blocked');
+    expect(imported.processing).toMatchObject({
+      status: 'blocked',
+      error_code: 'budget_exceeded',
+      jobs: [],
+    });
+    expect(
+      (await db.query('select id from source_items where workspace_id=$1', [f.workspace])).rows,
+    ).toHaveLength(2);
+    for (const table of ['jobs', 'budget_reservations', 'outbox_events'])
+      expect(
+        (await db.query(`select id from public.${table} where workspace_id=$1`, [f.workspace]))
+          .rows,
+      ).toHaveLength(0);
+  });
+  it('processes a source only once across new import keys and drops consent immediately on disable', async () => {
+    const f = await analysisFixture();
+    await f.configure();
+    const first = await f.importBot('stable-source');
+    expect(first.processing.jobs).toHaveLength(1);
+    expect((await f.importBot('stable-source')).processing.jobs).toHaveLength(0);
+    await f.configure(false);
+    expect((await f.importBot('disabled-source')).processing.status).toBe('disabled');
+    expect((await jobAction('acquire', first.processing.jobs[0].job_id)).skip).toBe(true);
   });
 });

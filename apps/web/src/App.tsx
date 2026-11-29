@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, Modal } from '@crm/ui';
 import { industryPacks, scopes } from '@crm/contracts';
+import { MuseSetup, AnalysisWorkbench } from './muse';
 import { previewCsv, csvCell } from '@crm/connectors';
 import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
@@ -1442,6 +1443,14 @@ function Sources() {
         </span>
         <Badge tone="warning">Chưa kết nối Meta</Badge>
       </div>
+      <AnalysisWorkbench
+        runtime={r}
+        onConvert={(sourceId, title) => {
+          const signal = signals.data?.find((s) => s.source_item_id === sourceId);
+          if (signal?.case_id) r.notify('Nguồn này đã liên kết hồ sơ CRM.');
+          else if (signal) setConvert({ ...signal, suggested_title: title });
+        }}
+      />
       <section className="workbench">
         <div className="section-toolbar">
           <strong>Dữ liệu đã nhận</strong>
@@ -1521,6 +1530,7 @@ function Sources() {
         open={!!convert}
         onOpenChange={(v) => !v && setConvert(null)}
         signalId={convert?.id}
+        initialTitle={String(convert?.suggested_title ?? '')}
       />
     </>
   );
@@ -1904,9 +1914,17 @@ function Integrations() {
         title="Trung tâm tích hợp"
         description="Key AI, kết nối nguồn và API key cho BOT có quyền sử dụng riêng."
         actions={
-          <Button disabled={r.demo || r.workspace.role === 'viewer'} onClick={() => setOpen(true)}>
-            <Plus size={16} /> Thêm key AI
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => location.assign('/developer')}>
+              API key kết nối Muse
+            </Button>
+            <Button
+              disabled={r.demo || r.workspace.role === 'viewer'}
+              onClick={() => setOpen(true)}
+            >
+              <Plus size={16} /> Thêm key AI
+            </Button>
+          </>
         }
       />
       <h2 className="section-label">KEY AI CỦA BẠN</h2>
@@ -2035,11 +2053,23 @@ function Developer() {
         <div className="notice">
           <strong>API key chỉ hiển thị một lần. Hãy lưu vào secret manager của BOT.</strong>
           <code className="issued-key">{issued}</code>
+          <Button
+            variant="outline"
+            onClick={() =>
+              void navigator.clipboard.writeText(issued).then(
+                () => r.notify('Đã sao chép API key.'),
+                () => r.notify('Hãy chọn và sao chép key bên trên.'),
+              )
+            }
+          >
+            Sao chép API key
+          </Button>
           <Button variant="outline" onClick={() => setIssued('')}>
             Tôi đã lưu key
           </Button>
         </div>
       )}
+      <MuseSetup runtime={r} onCreateKey={() => setOpen(true)} />
       <section className="panel">
         <div className="panel-title">
           <div>
@@ -2352,6 +2382,7 @@ function CreateDialog({
   onCreated,
   initialStage,
   signalId,
+  initialTitle,
 }: {
   kind: CreateKind;
   open: boolean;
@@ -2359,6 +2390,7 @@ function CreateDialog({
   onCreated?: (row: Row) => void;
   initialStage?: string;
   signalId?: string;
+  initialTitle?: string;
 }) {
   const r = useRuntime(),
     client = useQueryClient(),
@@ -2480,7 +2512,7 @@ function CreateDialog({
           {kind === 'case' ? (
             <>
               <Field label="Tên hồ sơ">
-                <input name="title" required maxLength={300} />
+                <input name="title" required maxLength={300} defaultValue={initialTitle} />
               </Field>
               <ContactPicker runtime={r} />
               <Field label="Giai đoạn">
@@ -2577,10 +2609,15 @@ function CreateDialog({
           ) : kind === 'bot' ? (
             <>
               <Field label="Tên BOT">
-                <input name="name" required maxLength={100} />
+                <input name="name" required maxLength={100} defaultValue="Muse" />
               </Field>
               <Field label="Hết hạn">
-                <input name="expires_at" type="datetime-local" required />
+                <input
+                  name="expires_at"
+                  type="datetime-local"
+                  required
+                  defaultValue={new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 16)}
+                />
               </Field>
               <fieldset className="span-two scope-grid">
                 <legend>Quyền tối thiểu</legend>
@@ -2596,7 +2633,14 @@ function CreateDialog({
                   )
                   .map((scope) => (
                     <label key={scope}>
-                      <input name="scopes" type="checkbox" value={scope} />
+                      <input
+                        name="scopes"
+                        type="checkbox"
+                        value={scope}
+                        defaultChecked={['signals:write', 'jobs:create', 'jobs:read'].includes(
+                          scope,
+                        )}
+                      />
                       {scope}
                     </label>
                   ))}

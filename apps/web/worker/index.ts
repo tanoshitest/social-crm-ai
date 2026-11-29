@@ -14,6 +14,8 @@ import { databaseError, mutate } from '@crm/domain/database';
 import { manifests, csvCell } from '@crm/connectors';
 import {
   caseInput,
+  analysisInput,
+  processingInput,
   casePatch,
   contactInput,
   contactPatch,
@@ -37,6 +39,7 @@ import {
   uuid,
 } from '@crm/contracts';
 import { authenticate } from './auth';
+import { JobsRepository, dispatchJobs } from '@crm/domain/jobs-repository';
 import { caseSort, caseCursorDecode, caseCursorEncode } from './pagination';
 import { requirePlatformAdmin, inviteUser, activationLink } from './auth-admin';
 import type { Env, Variables } from './env';
@@ -163,17 +166,21 @@ app.get('/api/v1/workspaces', async (c) => {
   return c.json({ data, platform_admin: !!platformRole });
 });
 app.get('/api/v1/me', (c) => c.json(c.get('context')));
-app.get('/api/v1/capabilities', (c) =>
-  c.json({
+app.get('/api/v1/capabilities', async (c) => {
+  const machine = c.get('machine');
+  const status = machine ? null : await c.get('db').rpc('job_runtime_available');
+  if (status) databaseError(status.error);
+  const enabled = machine ? await machine.runtimeAvailable() : status?.data === true;
+  return c.json({
     scopes: c.get('context').effectiveScopes,
     connectors: manifests,
-    job_types: [],
-    jobs: { enabled: false, reason: 'P05 runtime chưa được kiểm chứng' },
+    job_types: enabled ? ['source.analyze', 'crm.create_activity'] : [],
+    jobs: { enabled, reason: enabled ? null : 'Chờ kích hoạt runtime' },
     mcp: { status: 'UNVERIFIED', enabled: false },
     automation: { enabled: false, reason: 'P08 runtime chưa được kiểm chứng' },
     publishing: { enabled: false },
-  }),
-);
+  });
+});
 app.get('/api/v1/cases', async (c) => {
   requireScope(c.get('context'), 'cases:read');
   const machine = c.get('machine');
@@ -314,7 +321,49 @@ app.patch('/api/v1/cases/:id', async (c) => {
 });
 app.post('/api/v1/signals/batch', async (c) => {
   requireScope(c.get('context'), 'signals:write');
-  return c.json(await write(c, 'signals.import', await body(c, signalBatch)), 201);
+  const result = await write(c, 'signals.import', await body(c, signalBatch));
+  if (c.env.JOB_QUEUE)
+    c.executionCtx.waitUntil(
+      dispatchJobs(new JobsRepository(c.env as Required<Env>), c.env.JOB_QUEUE).catch(() => {}),
+    );
+  return c.json(result, 201);
+});
+app.post('/api/v1/analyses', async (c) => {
+  const result = await write(c, 'source.analyze', await body(c, analysisInput));
+  if (c.env.JOB_QUEUE)
+    c.executionCtx.waitUntil(
+      dispatchJobs(
+        new JobsRepository(c.env as Required<Env>),
+        c.env.JOB_QUEUE,
+        result.job_id,
+      ).catch(() => {}),
+    );
+  return c.json(result, 202);
+});
+app.put('/api/v1/processing-policy', async (c) => {
+  const { data, error } = await human(c).rpc('set_processing_policy', {
+    p_workspace: c.get('context').workspaceId,
+    p_payload: await body(c, processingInput),
+  });
+  databaseError(error);
+  return c.json(data);
+});
+app.get('/api/v1/analyses/:id', async (c) => {
+  const id = uuid.parse(c.req.param('id')),
+    machine = c.get('machine');
+  if (machine) {
+    requireScope(c.get('context'), 'jobs:read');
+    return c.json(await machine.getAnalysis(id));
+  }
+  const { data, error } = await human(c)
+    .from('source_analyses')
+    .select('*')
+    .eq('workspace_id', c.get('context').workspaceId)
+    .eq('id', id)
+    .maybeSingle();
+  databaseError(error);
+  if (!data) throw new AppError(404, 'not_found', 'Không tìm thấy phân tích.');
+  return c.json(data);
 });
 app.post('/api/v1/signals/:id/convert', async (c) => {
   requireScope(c.get('context'), 'cases:write');
@@ -360,7 +409,23 @@ app.post('/api/v1/content/:id/:action', async (c) => {
 });
 app.post('/api/v1/jobs', async (c) => {
   requireScope(c.get('context'), 'jobs:create');
-  throw new AppError(422, 'capability_unavailable', 'Job runtime chưa được bật.');
+  const input = await body(c, jobInput);
+  if (input.type !== 'crm.create_activity')
+    throw new AppError(
+      422,
+      'capability_unavailable',
+      'Dùng endpoint phân tích nguồn để xử lý dữ liệu.',
+    );
+  const result = await write(c, 'job.create', input);
+  if (c.env.JOB_QUEUE)
+    c.executionCtx.waitUntil(
+      dispatchJobs(
+        new JobsRepository(c.env as Required<Env>),
+        c.env.JOB_QUEUE,
+        result.job_id,
+      ).catch(() => {}),
+    );
+  return c.json(result, 202);
 });
 app.get('/api/v1/jobs/:id', async (c) => {
   requireScope(c.get('context'), 'jobs:read');
@@ -390,6 +455,8 @@ app.get('/api/v1/records/:table', async (c) => {
     'activities',
     'notes',
     'source_items',
+    'source_analyses',
+    'processing_policies',
     'signals',
     'content_items',
     'content_versions',
@@ -586,7 +653,9 @@ app.post('/api/v1/bot-keys/:id/revoke', async (c) => {
 app.get('/api/v1/bot-keys', async (c) => {
   const { data, error } = await human(c)
     .from('api_keys')
-    .select('id,workspace_id,prefix,scopes,expires_at,revoked_at,last_used_at,created_at')
+    .select(
+      'id,workspace_id,bot_account_id,prefix,scopes,expires_at,revoked_at,last_used_at,created_at',
+    )
     .eq('workspace_id', c.get('context').workspaceId)
     .limit(100);
   databaseError(error);
@@ -741,6 +810,8 @@ const openapi = {
       SignalBatch: z.toJSONSchema(signalBatch),
       DraftInput: z.toJSONSchema(draftInput),
       JobInput: z.toJSONSchema(jobInput),
+      AnalysisInput: z.toJSONSchema(analysisInput),
+      ProcessingInput: z.toJSONSchema(processingInput),
       WorkspaceInput: z.toJSONSchema(workspaceInput),
       InviteInput: z.toJSONSchema(inviteInput),
       AdminMemberInput: z.toJSONSchema(adminMemberInput),
@@ -772,6 +843,9 @@ function buildOpenApiPaths() {
     ['/signals/batch', 'post', 'SignalBatch'],
     ['/content/drafts', 'post', 'DraftInput'],
     ['/jobs', 'post', 'JobInput'],
+    ['/analyses', 'post', 'AnalysisInput'],
+    ['/analyses/{id}', 'get', null],
+    ['/processing-policy', 'put', 'ProcessingInput'],
     ['/jobs/{id}', 'get', null],
     ['/admin/workspaces', 'get', null],
     ['/admin/workspaces', 'post', 'WorkspaceInput'],
@@ -816,6 +890,7 @@ function buildOpenApiPaths() {
         'InviteInput',
         'DomainInput',
         'ActivityInput',
+        'AnalysisInput',
       ].includes(schema)
     )
       parameters.push({

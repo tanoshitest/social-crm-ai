@@ -11,6 +11,7 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY?: string;
   VAULT_KEYS?: string;
   VAULT_ACTIVE_VERSION?: string;
+  JOB_QUEUE?: Queue<{ job_id: string }>;
 }
 export type Variables = {
   requestId: string;

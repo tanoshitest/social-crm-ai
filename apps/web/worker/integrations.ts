@@ -83,21 +83,32 @@ export async function testProvider(env: Env, ctx: AppContext, id: string) {
       provider: 'openai',
       connectionId: id,
     });
-    const result = await new OpenAiAdapter().generateStructured({
+    const testSourceId = crypto.randomUUID();
+    const result = await new OpenAiAdapter().analyzeSources({
       secret,
       model: envelope.model,
+      pack: 'sales',
+      maxTokens: 512,
       brand: {
         audience: 'Người dùng kiểm tra kết nối',
         voice: 'Ngắn gọn',
         approved_facts: ['Đây là bài kiểm tra kết nối.'],
         avoid: [],
       },
-      sources: [],
-      goal: 'Tạo một bản nháp một câu để kiểm tra kết nối.',
+      sources: [{ id: testSourceId, text: 'Đây là bài kiểm tra kết nối.' }],
+      goal: 'Kiểm tra kết nối: summary chỉ một câu, trả leads/topics/drafts là mảng rỗng.',
     });
     usage = result.usage;
-    assertEvidence(result.draft.source_ids, []);
-    assertFacts(result.draft.fact_references, ['Đây là bài kiểm tra kết nối.']);
+    assertEvidence(
+      [
+        ...result.analysis.leads.map((x) => x.source_id),
+        ...result.analysis.topics.flatMap((x) => x.source_ids),
+        ...result.analysis.drafts.flatMap((x) => x.source_ids),
+      ],
+      [testSourceId],
+    );
+    for (const draft of result.analysis.drafts)
+      assertFacts(draft.fact_references, ['Đây là bài kiểm tra kết nối.']);
     await call(env, ctx, 'provider.settle', {
       connection_id: id,
       reservation_id: envelope.reservation_id,

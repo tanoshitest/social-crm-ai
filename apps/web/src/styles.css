@@ -1,4 +1,86 @@
 @import 'tailwindcss';
+.muse-setup,
+.analysis-workbench {
+  margin-bottom: 24px;
+}
+.muse-setup > .muse-steps,
+.muse-setup > .form-grid,
+.analysis-workbench > .form-grid {
+  padding: 0 22px 22px;
+}
+.muse-setup > details,
+.muse-setup > .section-label {
+  margin: 0 22px 22px;
+}
+.analysis-workbench > .analysis-result {
+  margin: 0 22px;
+  padding: 22px 0;
+}
+.analysis-workbench > .case-task {
+  margin: 12px 22px;
+}
+.muse-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 22px;
+}
+.muse-steps p {
+  color: var(--muted);
+  margin: 10px 0 16px;
+  line-height: 1.6;
+}
+.muse-setup summary {
+  cursor: pointer;
+  color: var(--plum);
+}
+.analysis-source-picker {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+}
+.analysis-source-picker label {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.analysis-result {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 20px;
+}
+.analysis-suggestion {
+  padding: 16px;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.analysis-suggestion p {
+  margin: 10px 0;
+}
+.analysis-suggestion small {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.analysis-draft-body {
+  white-space: pre-wrap;
+}
+.muse-setup pre {
+  max-width: 100%;
+  overflow: auto;
+}
+.analysis-result {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .muse-steps {
+    grid-template-columns: 1fr;
+  }
+}
 .record-edit,
 .domain-panel {
   margin: 20px 0;

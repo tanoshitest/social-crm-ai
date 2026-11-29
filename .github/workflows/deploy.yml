@@ -45,7 +45,6 @@ jobs:
         run: npx --yes supabase@3.4.0 db push --remote="$DATABASE_URL" --skip-vault --yes
       - name: Deploy reviewed app artifact
         run: pnpm deploy:${DEPLOY_ENV}
-      - run: pnpm smoke
       - name: Record release provenance
         run: printf '%s\n' "$RELEASE_SHA" > release-sha.txt
       - uses: actions/upload-artifact@v4

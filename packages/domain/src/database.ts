@@ -27,6 +27,8 @@ export function databaseError(error: { message: string; code?: string } | null) 
     invalid_outcome: [422, 'Kết quả không phù hợp ngành.'],
     invalid_guardian: [422, 'Học viên không thuộc người liên hệ này.'],
     invalid_assignee: [422, 'Người phụ trách phải là thành viên đang hoạt động trong workspace.'],
+    invalid_bot_scopes: [422, 'Key Muse cần quyền signals:write, jobs:create và jobs:read.'],
+    lease_conflict: [409, 'Tác vụ đã chuyển sang phiên xử lý khác.'],
     invalid_batch: [422, 'Danh sách cập nhật không hợp lệ.'],
     invalid_changes: [422, 'Chọn trường cần cập nhật.'],
     invalid_evidence: [422, 'Nguồn không thuộc workspace hiện tại.'],

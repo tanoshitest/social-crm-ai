@@ -14,3 +14,4 @@ playwright-report/
 *.log
 *.tsbuildinfo
 .DS_Store
+apps/jobs/.wrangler-deploy.json

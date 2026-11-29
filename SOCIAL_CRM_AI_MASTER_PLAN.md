@@ -15,9 +15,9 @@
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
 | Commit đã kiểm chứng gần nhất | 1f07488fe45a8c835862f0bc1ea325b80998b2df — CI 46255583625, staging Deploy 46255855759 và 19 live checks PASS |
-| Phase hiện tại | P01/P03 VERIFIED; P02 còn SMTP/auth lifecycle gate; P00 AI/source vẫn BLOCKED |
+| Phase hiện tại | P01/P03 VERIFIED; đang triển khai P04/P05 cho Muse REST → CRM → OpenAI; live AI/client còn gate |
 | Task tiếp theo | Pilot CRM với dữ liệu của owner; hoàn tất SMTP/auth lifecycle và các phase AI/runtime khi đủ điều kiện |
-| Task đang thực hiện | P03 code/gates VERIFIED; phát hành cùng runtime CRM qua CI/CD main |
+| Task đang thực hiện | Muse key onboarding, explicit provider grant, source analysis cả CRM/content, durable outbox/Queues và CI runtime probe |
 | Task đã kiểm chứng gần nhất | P03-T01–T06 và G01–G03; P02-T05/T06, tenant/role/admin MFA và audit PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
@@ -1966,3 +1966,9 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Rà export phát hiện giới hạn trả dòng của PostgREST có thể thấp hơn limit yêu cầu. 0778dec dùng count exact theo tenant và kiểm tra data.length=count; vượt 1.000 trả 422, không tạo CSV bị cắt. CI 46255153878 và staging Deploy 46255429502 PASS. Thêm live fixture 1.001 liên hệ để kiểm chứng giới hạn này.
 - SPA xóa mọi query riêng khi Auth chuyển actor, giữ config công khai; ngăn personal saved-view cache từ tài khoản trước còn hiện khi đổi user cùng workspace. Local browser regression PASS. Bổ sung live browser chuyển sang session viewer thật trong cùng workspace, kiểm tra role và private view cache. Chờ CI/live gate trên bản sửa cuối trước khi promote.
 - Kết quả cuối trên 1f07488: CI 46255583625 PASS (50 Vitest + 48 E2E), staging Deploy 46255855759 PASS. Live run 8451b546: 19 PASS, bổ sung dataset 1.001 contacts xác nhận oversized export trả 422 và owner → viewer bằng session Auth thật không giữ private filter cache; browser reload/note/task vẫn PASS. Fixture cleanup hoàn tất, không email. Promote cùng runtime lên main; pipeline kiểm tra lại và phát hành theo expected SHA.
+
+### 29/11/2026 — IN_PROGRESS: Muse → CRM → OpenAI
+- User yêu cầu tạo API key kết nối https://muse.ai/, Muse thu thập dữ liệu rồi gửi CRM; OpenAI xử lý cả nhu cầu CRM và chủ đề/content.
+- Tiếp tục P04/P05 độc lập: onboarding Muse REST Custom Connector, credential/grant rõ ràng, durable jobs/outbox/Queues và structured source analysis có evidence. Live OpenAI/Muse client giữ UNVERIFIED đến khi user cấu hình key và kiểm chứng thật; không dùng mock để đánh connected.
+- Migration 013 bổ sung policy/analysis/runtime và lease/accounting RPC chỉ dành service. UI tạo key Muse 3 scopes mặc định, copy connector prompt, chọn key OpenAI VERIFIED và consent; nguồn/analysis/job/usage lưu bền. Đề xuất tạo case/lưu draft cần human, không publish. Có ví dụ bridge không chứa secret tại examples/muse-bridge.mjs và hướng dẫn docs/muse-connector.md.
+- Local: 66 Vitest trong bộ hiện tại, 33 PGlite PASS; lint/typecheck/build PASS. Muse UI targeted 1366 PASS (tạo key một lần, default scopes, consent và human case/draft); CI sẽ kiểm tra toàn bộ ba viewport. Cloudflare consumer thực tế đang chờ release gate. Chưa đánh VERIFIED P04/P05 hoặc connected Muse/OpenAI từ mock.
