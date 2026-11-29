@@ -9,8 +9,8 @@ dist/
 coverage/
 test-results/
 playwright-report/
-supabase/.temp/
-supabase/.branches/
+**/.temp/
+**/.branches/
 *.log
 *.tsbuildinfo
 .DS_Store
