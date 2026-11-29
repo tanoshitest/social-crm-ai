@@ -17,11 +17,11 @@
 | Commit đã kiểm chứng gần nhất | e50b4ae27643ca2a577ae4950f4dabf3dbe6a614 — CI GitHub PASS |
 | Phase hiện tại | P00 |
 | Task tiếp theo | P01-T05: push CI/CD; P00-T03/T04 còn live gate |
-| Task đang thực hiện | P01-T05; triển khai phần độc lập P02–P04, schema nền P05–P09 |
+| Task đang thực hiện | P01-T06: security headers/cache trên static assets; xác minh deploy mới |
 | Task đã kiểm chứng gần nhất | P02-T04: signature/issuer/audience/expiry + live membership/tenant/suspend PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
-| Blocker | BLK-001 CI Cloudflare token; BLK-002 live AI/source; BLK-003 GitHub private branch protection cần Pro; BLK-004 SMTP/MFA/pilot/restore chưa đạt |
+| Blocker | BLK-001 RESOLVED: token CI đã deploy staging/production; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/MFA/pilot/restore |
 | Lệnh kiểm tra gần nhất và kết quả | pnpm test: 33 PASS; E2E: 6 PASS; live staging: 12 PASS; CI GitHub PASS; audit: 0 vulnerabilities; build PASS |
 | Việc tiếp theo | Chạy CI trên GitHub, migrate đúng environment, bootstrap admin, kiểm chứng live gates; không coi scaffold là V1 hoàn thành |
 | Cập nhật gần nhất | 29/11/2026 — triển khai local, tạo repo và hai Supabase projects; chưa go-live |
@@ -1896,3 +1896,13 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Final local checks trước checkpoint: lint PASS, typecheck PASS, Vitest 33 PASS, desktop E2E 6 PASS, build PASS, dependency audit 0 vulnerabilities. Local Supabase Docker vẫn NOT_RUN do Docker Desktop không khởi động; live PostgREST đã chạy riêng.
 - Các phần P02–P05 được triển khai trong phạm vi độc lập theo C3/G khi chờ cloud/provider; không phase nào đóng VERIFIED. P05 job runtime, P06 nguồn thật, P07 AI/trend, P08 automation, P09 MCP và P10 pilot/restore vẫn còn task/gate bắt buộc.
 - Blocker còn hiệu lực: BLK-001 Cloudflare CI token (không dùng OAuth tạm thay token CI); BLK-002 AI key/model và nguồn đủ quyền; BLK-003 private branch protection cần GitHub Pro; BLK-004 user activation/MFA, SMTP, runtime/restore/pilot gates chưa đủ.
+
+
+### Nhật ký triển khai 29/11/2026 — token CI và deploy lần đầu
+
+- User đã thêm CLOUDFLARE_API_TOKEN vào hai GitHub Environments. Chỉ kiểm tra tên secret, không đọc/in giá trị. BLK-001 RESOLVED.
+- Staging run https://github.com/tanoshitest/social-crm-ai/actions/runs/46235184509 (rerun attempt 2): SUCCESS, migrate → deploy → smoke SHA 94762d6454e04ad93d79e64b315626773966d3c9.
+- Production run https://github.com/tanoshitest/social-crm-ai/actions/runs/46235185789 (rerun attempt 2): SUCCESS với cùng SHA. URLs thật: https://social-crm-ai-staging.tanomorivietnam.workers.dev và https://social-crm-ai.tanomorivietnam.workers.dev.
+- Live staging 12 checks PASS qua Worker Cloudflare thật, gồm JWT/tenant/Data API, BOT signal/draft/case/read/revoke và MFA AAL2 admin. Synthetic fixtures được suspend/ban sau test; không thay live AI/source gate.
+- P01-T06 IN_PROGRESS: kiểm tra deployment phát hiện static asset responses bypass Hono middleware nên HTML thiếu CSP và asset dùng cache mặc định. Thêm public/_headers đúng cơ chế Cloudflare Assets, thêm smoke kiểm tra CSP/frame protection/immutable JS; chờ CI/deploy để verify. API no-store/auth/routing/SHA đã PASS.
+- release_ready vẫn false: app nền đã online, V1/automation/MCP/pilot chưa nghiệm thu.

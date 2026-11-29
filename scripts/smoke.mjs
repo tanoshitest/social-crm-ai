@@ -15,6 +15,18 @@ if (missing.status !== 404 || !missing.headers.get('content-type')?.includes('js
 const spa = await fetch(origin + '/demo/crm');
 if (!spa.ok || !spa.headers.get('content-type')?.includes('html'))
   throw new Error('Deep SPA route failed');
+if (!spa.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"))
+  throw new Error('SPA security headers missing');
+if (spa.headers.get('x-frame-options') !== 'DENY')
+  throw new Error('SPA framing protection missing');
+const html = await spa.text();
+const asset = /src="([^"\s]+\.js)"/.exec(html)?.[1];
+if (!asset || !asset.startsWith('/assets/')) throw new Error('Fingerprinted JS asset missing');
+const script = await fetch(new URL(asset, origin));
+if (!script.ok || !script.headers.get('cache-control')?.includes('immutable'))
+  throw new Error('Fingerprinted asset caching missing');
 const unauth = await fetch(origin + '/api/v1/cases');
 if (unauth.status !== 401) throw new Error('Unauthenticated access must be blocked');
-console.log('Smoke PASS: deployed SHA, API/SPA routing, no-store, authentication');
+console.log(
+  'Smoke PASS: deployed SHA, API/SPA routing, no-store, authentication, SPA security headers, asset caching',
+);
