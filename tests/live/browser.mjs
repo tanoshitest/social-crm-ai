@@ -1,0 +1,79 @@
+import { chromium, expect } from '@playwright/test';
+
+export async function verifyBrowserCrm(origin, session, runId, fixtures) {
+  if (origin !== 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
+    throw new Error('Live browser fixtures are restricted to staging');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    // Supabase issued this session after real password login and fixture MFA verification.
+    // It stays in this disposable browser context and is never printed or written to disk.
+    await context.addInitScript((value) => {
+      localStorage.setItem('sb-aovpjmlrmdsrxjxexexu-auth-token', JSON.stringify(value));
+    }, session);
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    await page.goto(origin + '/admin');
+    await page.getByRole('button', { name: 'Tạo workspace', exact: true }).first().click();
+    let dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Tên workspace').fill('Browser fixture ' + runId);
+    await dialog.locator('select[name=pack_key]').selectOption('sales');
+    const created = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/admin/workspaces' && r.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Lưu thông tin', exact: true }).click();
+    const result = await created;
+    if (result.status() !== 201) throw new Error('Browser workspace provisioning failed');
+    const workspace = await result.json();
+    fixtures.push(workspace.id);
+    await expect(page.getByRole('combobox', { name: 'Chọn workspace' })).toHaveValue(workspace.id);
+    await page.getByRole('button', { name: 'Danh bạ', exact: true }).click();
+    await page.getByRole('button', { name: 'Tạo liên hệ', exact: true }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Họ và tên').fill('Browser contact ' + runId);
+    const contactResponse = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/v1/contacts' && r.request().method() === 'POST',
+    );
+    await dialog.getByRole('button', { name: 'Lưu thông tin', exact: true }).click();
+    const contactResult = await contactResponse;
+    if (contactResult.status() !== 201) throw new Error('Browser contact creation failed');
+    const contact = await contactResult.json();
+    await page.getByRole('button', { name: 'Hồ sơ CRM', exact: true }).click();
+    await page.getByRole('button', { name: 'Tạo hồ sơ', exact: true }).click();
+    dialog = page.getByRole('dialog');
+    const title = 'Browser CRM ' + runId;
+    await dialog.getByLabel('Tên hồ sơ', { exact: true }).fill(title);
+    await dialog.locator('select[name=contact_id]').selectOption(contact.id);
+    await dialog.getByLabel('Ngân sách', { exact: true }).fill('1000');
+    await dialog.getByRole('button', { name: 'Lưu thông tin', exact: true }).click();
+    await page.getByRole('button', { name: title, exact: true }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Sửa hồ sơ', exact: true }).click();
+    await dialog.getByRole('combobox', { name: /^Người phụ trách/ }).selectOption(session.user.id);
+    await dialog.getByLabel('Nhãn (phân cách bằng dấu phẩy)').fill('browser-fixture');
+    await dialog.getByRole('button', { name: 'Lưu hồ sơ', exact: true }).click();
+    await expect(dialog.getByText('Phiên bản 2', { exact: true })).toBeVisible();
+    await dialog
+      .getByRole('textbox', { name: 'Ghi chú', exact: true })
+      .fill('Browser note ' + runId);
+    await dialog.getByRole('button', { name: 'Lưu ghi chú', exact: true }).click();
+    await expect(dialog.getByText('Browser note ' + runId, { exact: true })).toBeVisible();
+    await dialog.getByLabel('Nhắc việc', { exact: true }).fill('Browser follow-up');
+    await dialog.getByLabel('Hạn xử lý (Asia/Ho_Chi_Minh)').fill('2026-12-01T09:30');
+    await dialog.getByRole('button', { name: 'Thêm việc', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Mở lại', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole('combobox', { name: 'Chọn workspace' })).toHaveValue(workspace.id);
+    await page.getByRole('button', { name: title, exact: true }).click();
+    dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('browser-fixture', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Browser note ' + runId, { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Mở lại', exact: true })).toBeVisible();
+    await page.screenshot({ path: 'test-results/live-crm-staging.png', fullPage: true });
+  } finally {
+    await browser.close();
+  }
+}

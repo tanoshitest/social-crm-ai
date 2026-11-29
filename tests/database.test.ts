@@ -630,6 +630,21 @@ describe('PostgreSQL migrations + RLS (local PGlite; not live Supabase)', () => 
     await expect(
       f.act('case.patch', { id: bCase.id, version: 1, custom_fields: { skills: 12 } }),
     ).rejects.toThrow('invalid_custom_field');
+    await db.exec('reset role');
+    await db.query('update public.stages set required_fields=$1 where workspace_id=$2 and id=$3', [
+      '["skills"]',
+      f.workspace,
+      f.stages[3].id,
+    ]);
+    await identity(admin, 'aal2');
+    await expect(
+      f.act('case.patch', { id: aCase.id, version: 2, title: 'Missing required skills' }),
+    ).rejects.toThrow('required_field_missing');
+    await f.act('case.patch', {
+      id: aCase.id,
+      version: 2,
+      custom_fields: { skills: 'TypeScript' },
+    });
   });
   it('a guardian can enroll two distinct learners and mismatched guardians or cohorts are rejected', async () => {
     const f = await provision('education');

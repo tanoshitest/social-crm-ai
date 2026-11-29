@@ -131,4 +131,7 @@ test('creating an owned workspace opens CRM and preserves platform administratio
   const switcher = page.getByRole('combobox', { name: 'Chọn workspace' });
   await expect(switcher).toHaveValue(ws.id);
   await expect(switcher).toContainText('Quản trị nền tảng');
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Chọn workspace' })).toHaveValue(ws.id);
+  await expect(page.getByRole('heading', { name: 'Mỗi ngày, một kết nối tốt hơn.' })).toBeVisible();
 });

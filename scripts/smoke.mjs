@@ -1,14 +1,29 @@
 const origin = process.env.APP_ORIGIN;
 const sha = process.env.RELEASE_SHA ?? process.env.EXPECTED_SHA;
 if (!origin || !sha) throw new Error('APP_ORIGIN and expected SHA required');
-for (const path of ['/api/health', '/api/version']) {
-  const response = await fetch(origin + path, { signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(path + ' failed');
-  const body = await response.json();
-  if (body.sha !== sha) throw new Error('Deployed SHA does not match expected commit');
-  if (!response.headers.get('cache-control')?.includes('no-store'))
-    throw new Error('API caching unsafe');
+// Workers propagation can briefly serve the previous release immediately after deploy.
+// Every attempt must observe the expected SHA on both endpoints; stale code never passes.
+let ready = false;
+for (let attempt = 0; attempt < 10; attempt++) {
+  let matches = true;
+  for (const path of ['/api/health', '/api/version']) {
+    const response = await fetch(origin + path, {
+      signal: AbortSignal.timeout(15000),
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(path + ' failed');
+    const body = await response.json();
+    if (!response.headers.get('cache-control')?.includes('no-store'))
+      throw new Error('API caching unsafe');
+    if (body.sha !== sha) matches = false;
+  }
+  if (matches) {
+    ready = true;
+    break;
+  }
+  if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 2000));
 }
+if (!ready) throw new Error('Deployed SHA does not match expected commit after propagation window');
 const missing = await fetch(origin + '/api/not-a-route');
 if (missing.status !== 404 || !missing.headers.get('content-type')?.includes('json'))
   throw new Error('API routing regression');

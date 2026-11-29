@@ -1,6 +1,7 @@
 // Run only against staging. Creates synthetic users without sending email.
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
+import { verifyBrowserCrm } from './browser.mjs';
 const url = process.env.SUPABASE_URL,
   anon = process.env.SUPABASE_ANON_KEY,
   service = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -168,9 +169,28 @@ async function verifyCrm(adminToken, adminUser, viewer, viewerToken) {
           });
           assert.equal(wrongGuardian.status, 422);
         }
+        if (pack === 'sales') {
+          ok(
+            await call('/rest/v1/stages?workspace_id=eq.' + w + '&id=eq.' + stages[1].id, {
+              method: 'PATCH',
+              body: { required_fields: ['product'] },
+            }),
+          );
+          const missing = await app('/v1/cases/' + records[0].id, adminToken, w, {
+            method: 'PATCH',
+            body: { version: 1, stage_id: stages[1].id },
+          });
+          assert.equal(missing.status, 422);
+          assert.equal(missing.data.error.code, 'required_field_missing');
+        }
         const changed = await send(
           '/v1/cases/' + records[0].id,
-          { version: 1, title: 'CRM changed', stage_id: stages[1].id },
+          {
+            version: 1,
+            title: 'CRM changed',
+            stage_id: stages[1].id,
+            ...(pack === 'sales' ? { custom_fields: { product: 'Required fixture product' } } : {}),
+          },
           'PATCH',
         );
         assert.equal(changed.version, 2);
@@ -753,6 +773,9 @@ try {
       assert.ok(final.audit.some((e) => e.action === 'admin.membership.update'));
       assert.ok(!JSON.stringify(final).includes('token_hash'));
       await verifyCrm(verified.access_token, users[1], users[2], activated.access_token);
+      if (origin === 'https://social-crm-ai-staging.tanomorivietnam.workers.dev')
+        await test('live browser provisions workspace and persists CRM edits, notes and follow-up after reload', () =>
+          verifyBrowserCrm(origin, verified, runId, fixtures));
     });
   });
   console.log(

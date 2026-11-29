@@ -163,6 +163,7 @@ export function App() {
   if (!demo && session && location.pathname.startsWith('/auth/')) return <PasswordActivation />;
   return (
     <WorkspaceApp
+      key={demo ? 'demo' : session?.user.id}
       session={session}
       demo={demo}
       onLeaveDemo={() => {
@@ -321,8 +322,15 @@ function WorkspaceApp({
   demo: boolean;
   onLeaveDemo: () => void;
 }) {
+  const workspaceStorageKey = 'crm.workspace.' + (demo ? 'demo' : session?.user.id);
   const [module, setModule] = useState(currentModule()),
-    [workspaceId, setWorkspaceId] = useState(''),
+    [workspaceId, setWorkspaceId] = useState(() => {
+      try {
+        return localStorage.getItem(workspaceStorageKey) ?? '';
+      } catch {
+        return '';
+      }
+    }),
     [toast, setToast] = useState('');
   const workspaces = useQuery({
     queryKey: ['workspaces', session?.user.id, demo],
@@ -362,6 +370,14 @@ function WorkspaceApp({
     return () => clearTimeout(timer);
   }, [toast]);
   const workspace = workspaces.data?.find((w) => w.id === workspaceId) ?? workspaces.data?.[0];
+  useEffect(() => {
+    if (!workspace) return;
+    try {
+      localStorage.setItem(workspaceStorageKey, workspace.id);
+    } catch {
+      /* Selection remains usable in memory when storage is unavailable. */
+    }
+  }, [workspaceStorageKey, workspace]);
   function navigate(id: string) {
     history.pushState({}, '', (demo ? '/demo' : '') + '/' + id);
     setModule(id);

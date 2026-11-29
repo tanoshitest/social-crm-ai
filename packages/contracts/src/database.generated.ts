@@ -2603,6 +2603,23 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      audit_contact_export: {
+        Args: { p_workspace: string }
+        Returns: undefined
+      }
+      bulk_update_cases: {
+        Args: {
+          p_changes: Json
+          p_key: string
+          p_records: Json
+          p_workspace: string
+        }
+        Returns: Json
+      }
+      complete_activity: {
+        Args: { p_completed: boolean; p_id: string; p_workspace: string }
+        Returns: Json
+      }
       crm_mutate: {
         Args: {
           p_action: string
@@ -2616,6 +2633,16 @@ export type Database = {
         }
         Returns: Json
       }
+      list_crm_cases: {
+        Args: {
+          p_after: Json
+          p_filters: Json
+          p_limit: number
+          p_sort: string
+          p_workspace: string
+        }
+        Returns: Json
+      }
       trusted_integration: {
         Args: {
           p_action: string
@@ -2625,6 +2652,7 @@ export type Database = {
         }
         Returns: Json
       }
+      workspace_team: { Args: { p_workspace: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never
