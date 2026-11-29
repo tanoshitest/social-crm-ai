@@ -163,6 +163,9 @@ importers:
       '@crm/contracts':
         specifier: workspace:*
         version: link:../contracts
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
       papaparse:
         specifier: 5.7.1
         version: 5.7.1

@@ -47,6 +47,7 @@ import {
 import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, Modal } from '@crm/ui';
 import { industryPacks, scopes } from '@crm/contracts';
 import { MuseSetup, AnalysisWorkbench } from './muse';
+import { MarketingWorkbench, ChannelManager } from './marketing';
 import { previewCsv, csvCell } from '@crm/connectors';
 import { api, auth, setupAuth, initialSession, text, date, type AppConfig, type Row } from './api';
 import { demoRows, demoWorkspaces } from './demo';
@@ -1928,6 +1929,7 @@ function Integrations() {
         }
       />
       <h2 className="section-label">KEY AI CỦA BẠN</h2>
+      <ChannelManager runtime={r} />
       <div className="integration-grid">
         {rows.data?.map((row) => (
           <section className="panel connection-card" key={row.id}>
@@ -2192,76 +2194,10 @@ function Developer() {
   );
 }
 function Automation() {
-  const r = useRuntime(),
-    rows = useRows('schedules');
-  return (
-    <>
-      <PageHeading
-        eyebrow="CÔNG VIỆC LẶP LẠI"
-        title="Automation"
-        description="Mẫu quy trình có quyền, hạn mức và lịch sử thực thi rõ ràng."
-      />
-      <div className="notice notice-inline">
-        <Workflow size={18} />
-        <span>
-          Chưa bật chạy tự động. Runtime Queues/Workflows và phục hồi cần hoàn tất gate P05/P08.
-        </span>
-        <Badge tone="warning">Chưa khả dụng</Badge>
-      </div>
-      <div className="template-grid">
-        {[
-          {
-            title: 'Từ tín hiệu đến hồ sơ',
-            steps: ['Nguồn dữ liệu', 'Phân loại nhu cầu', 'Tạo hồ sơ CRM'],
-            icon: FolderInput,
-          },
-          {
-            title: 'Nội dung mỗi ngày',
-            steps: ['Tập nguồn theo dõi', 'Brief & hai bản nháp', 'Chờ người duyệt'],
-            icon: Sparkles,
-          },
-          {
-            title: 'Không bỏ lỡ follow-up',
-            steps: ['Hồ sơ quá hạn', 'Tạo công việc', 'Nhắc người phụ trách'],
-            icon: Activity,
-          },
-        ].map((t) => (
-          <section className="panel template-card" key={t.title}>
-            <div className="mini-icon">
-              <t.icon size={22} />
-            </div>
-            <h2>{t.title}</h2>
-            <div className="workflow-steps">
-              {t.steps.map((s, i) => (
-                <div key={s}>
-                  <span>{i + 1}</span>
-                  {s}
-                </div>
-              ))}
-            </div>
-            <Button variant="outline" disabled>
-              <Plus size={15} /> Chờ kích hoạt runtime
-            </Button>
-          </section>
-        ))}
-      </div>
-      <section className="panel">
-        <div className="panel-title">
-          <h2>Lịch đã cấu hình</h2>
-          <Badge>{rows.data?.length ?? 0}</Badge>
-        </div>
-        <EmptyState
-          title="Chưa có lịch đang chạy"
-          description={
-            r.demo
-              ? 'Bản minh họa không thực thi tác vụ.'
-              : 'Lịch chỉ được bật sau khi runtime và quyền kết nối được kiểm chứng.'
-          }
-        />
-      </section>
-    </>
-  );
+  const r = useRuntime();
+  return <MarketingWorkbench runtime={r} />;
 }
+
 function Trends() {
   const rows = useRows('source_items'),
     metrics = useRows('metric_snapshots');

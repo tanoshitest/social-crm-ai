@@ -39,6 +39,7 @@ import {
   uuid,
 } from '@crm/contracts';
 import { authenticate } from './auth';
+import { mountMarketing, mountMarketingWebhook } from './marketing';
 import { JobsRepository, dispatchJobs } from '@crm/domain/jobs-repository';
 import { caseSort, caseCursorDecode, caseCursorEncode } from './pagination';
 import { requirePlatformAdmin, inviteUser, activationLink } from './auth-admin';
@@ -112,14 +113,13 @@ app.use(
     crossOriginEmbedderPolicy: false,
   }),
 );
-app.use(
-  '/api/*',
+app.use('/api/*', (c, next) =>
   bodyLimit({
-    maxSize: 262144,
+    maxSize: c.req.path === '/api/v1/marketing/assets' ? 9 * 1024 * 1024 : 262144,
     onError: () => {
       throw new AppError(413, 'body_too_large', 'Request tối đa 256 KB.');
     },
-  }),
+  })(c, next),
 );
 app.get('/api/health', (c) =>
   c.json({
@@ -145,6 +145,8 @@ app.get('/api/config', (c) =>
 );
 app.get('/api/v1/openapi.json', (c) => c.json(openapi));
 app.use('/api/v1/*', authenticate);
+mountMarketing(app);
+mountMarketingWebhook(app);
 app.use('/api/admin/*', authenticate);
 app.get('/api/v1/workspaces', async (c) => {
   if (c.get('machine'))

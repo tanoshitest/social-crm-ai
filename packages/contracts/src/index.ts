@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './marketing';
 export const uuid = z.uuid();
 export const packKey = z.enum(['education', 'recruitment', 'sales']);
 export const roleSchema = z.enum(['owner', 'admin', 'operator', 'viewer']);

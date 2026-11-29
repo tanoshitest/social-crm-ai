@@ -1,4 +1,105 @@
 @import 'tailwindcss';
+.marketing-panel {
+  margin: 22px 0;
+}
+.marketing-body {
+  padding: 0 22px 22px;
+}
+.marketing-body .form-grid {
+  margin: 18px 0;
+}
+.marketing-body h3 {
+  margin: 22px 0 12px;
+}
+.marketing-tabs,
+.marketing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+}
+.marketing-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.marketing-row p,
+.marketing-row small {
+  color: var(--muted);
+}
+.marketing-plan-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+.marketing-plan-card {
+  padding: 20px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  gap: 14px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.marketing-plan-card.selected {
+  border-color: var(--plum);
+}
+.marketing-evidence {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.marketing-evidence blockquote {
+  margin: 14px 0;
+  padding: 12px;
+  border-left: 3px solid var(--plum);
+  background: #f7f5f8;
+}
+.marketing-evidence blockquote a {
+  display: block;
+  margin-top: 8px;
+}
+.marketing-evidence pre {
+  white-space: pre-wrap;
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+}
+.marketing-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+  margin: 20px 0;
+}
+.marketing-asset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
+.marketing-asset img,
+.marketing-asset video {
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+}
+.marketing-body details {
+  margin: 22px 0;
+}
+.marketing-body summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 .muse-setup,
 .analysis-workbench {
   margin-bottom: 24px;
