@@ -14,17 +14,17 @@
 | Trường | Giá trị ban đầu |
 | --- | --- |
 | Repository / branch | https://github.com/tanoshitest/social-crm-ai / main; repo riêng trong CRM |
-| Commit đã kiểm chứng gần nhất | f7d950d4fc4418d1d9ad844e57e79bdfbb829778 — CI/dry-run/migrate/deploy/smoke hai môi trường PASS |
-| Phase hiện tại | P02; P01 VERIFIED, các live gate P00 vẫn BLOCKED |
-| Task tiếp theo | Hoàn thiện P02 quản trị và P03 CRM theo yêu cầu CRM trước; AI/source live gate tiếp tục chờ |
-| Task đang thực hiện | P03-T02/T03/T06: form CRM, bulk/filter/saved views, quan hệ ngành và follow-up; P02 staging đã kiểm chứng |
-| Task đã kiểm chứng gần nhất | P02-T04: signature/issuer/audience/expiry + live membership/tenant/suspend PASS |
+| Commit đã kiểm chứng gần nhất | 3050983b9070077cfdd315268c82083f0cf85494 — CI 46254205095, staging Deploy 46254416760 và 19 live checks PASS |
+| Phase hiện tại | P01/P03 VERIFIED; P02 còn SMTP/auth lifecycle gate; P00 AI/source vẫn BLOCKED |
+| Task tiếp theo | Pilot CRM với dữ liệu của owner; hoàn tất SMTP/auth lifecycle và các phase AI/runtime khi đủ điều kiện |
+| Task đang thực hiện | P03 code/gates VERIFIED; phát hành cùng runtime CRM qua CI/CD main |
+| Task đã kiểm chứng gần nhất | P03-T01–T06 và G01–G03; P02-T05/T06, tenant/role/admin MFA và audit PASS |
 | Trạng thái | IN_PROGRESS |
 | Thay đổi chưa commit cần giữ | AI kiểm tra `git status` trước khi sửa |
 | Blocker | BLK-001 RESOLVED; MFA admin production đã verified; còn BLK-002 live AI/source, BLK-003 branch protection, BLK-004 SMTP/pilot/restore |
-| Lệnh kiểm tra gần nhất và kết quả | CI: 33 tests + 15 E2E PASS; live staging 13 PASS; dry-run/migrate/deploy/smoke hai môi trường PASS |
-| Việc tiếp theo | User đặt mật khẩu và MFA; cung cấp AI key/model/source; tiếp tục task còn mở, chưa nghiệm thu V1 |
-| Cập nhật gần nhất | 29/11/2026 — app nền đã online staging/production; V1 đầy đủ chưa nghiệm thu |
+| Lệnh kiểm tra gần nhất và kết quả | CI: 50 tests + 45 E2E PASS; live staging 19 PASS gồm browser thật; migrate/deploy/smoke staging PASS |
+| Việc tiếp theo | Owner tạo workspace và sử dụng CRM; P02 SMTP/lifecycle, P04–P10 và pilot/restore vẫn còn gate; chưa nghiệm thu V1 đầy đủ |
+| Cập nhật gần nhất | 29/11/2026 — CRM-first đã verified; AI/automation/MCP/Meta chưa bật |
 
 **Trạng thái hợp lệ:** `NOT_STARTED`, `IN_PROGRESS`, `READY_FOR_VERIFICATION`, `BLOCKED`, `VERIFIED`. Checkbox chỉ đánh `[x]` sau khi đã có bằng chứng đúng phạm vi của task/gate.
 
@@ -833,7 +833,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P02-T05 — Tạo màn super admin: danh sách workspace, tạo workspace, mời user, gán role, quota và suspend
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo màn super admin: danh sách workspace, tạo workspace, mời user, gán role, quota và suspend.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -842,7 +842,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P02-T06 — Tạo audit cho thay role, lời mời, suspend, support access và hành động quản trị
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo audit cho thay role, lời mời, suspend, support access và hành động quản trị.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -868,8 +868,8 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 ### Gate đóng P02
 
 - [ ] **P02-G01** — Invite/login/refresh/reset/suspend hoạt động.
-- [ ] **P02-G02** — Cross-tenant và self-elevation bị chặn cả Hono lẫn Data API.
-- [ ] **P02-G03** — Super admin provisioning và audit đã kiểm chứng.
+- [x] **P02-G02** — Cross-tenant và self-elevation bị chặn cả Hono lẫn Data API.
+- [x] **P02-G03** — Super admin provisioning và audit đã kiểm chứng.
 
 **Bàn giao P02:** ghi trạng thái phase, task đã verified, gate chưa đạt, blocker bên ngoài, commit và việc tiếp theo vào mục A cùng nhật ký.
 
@@ -877,7 +877,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ## P03. CRM lõi và bộ cấu hình đa ngành
 
-**Trạng thái:** IN_PROGRESS  
+**Trạng thái:** VERIFIED  
 **Dependency:** P02.  
 **Quy tắc task:** làm theo thứ tự ID trong phase, hoặc ghi rõ dependency độc lập trước khi chạy song song. Mọi task còn phải đạt Definition of Done ở C4.
 
@@ -887,7 +887,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P03-T01 — Tạo contacts, crm_cases, pipelines, stages, activities, notes và version
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo contacts, crm_cases, pipelines, stages, activities, notes và version; thêm source_items/signals nền cho manual/CSV/BOT, files metadata và tenant constraints.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -896,7 +896,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P03-T02 — Làm List, Kanban, RecordForm, timeline
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Làm List, Kanban, RecordForm, timeline; search/filter/group by/saved views, assign, tag, bulk update có quyền.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -905,7 +905,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P03-T03 — Tạo vacancies/applications
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo vacancies/applications; courses/cohorts/learners/enrollment_details; opportunity_details theo mô hình đã chốt.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -914,7 +914,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P03-T04 — Tạo ba industry packs có version, field schema, pipeline và seed data. Không tự thực thi script trong pack
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Tạo ba industry packs có version, field schema, pipeline và seed data. Không tự thực thi script trong pack.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -923,7 +923,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P03-T05 — CSV import có preview, mapping, validation từng dòng, duplicate suggestions và báo cáo lỗi
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** CSV import có preview, mapping, validation từng dòng, duplicate suggestions và báo cáo lỗi; import lớn đi qua job khi P05 hoàn tất.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -932,7 +932,7 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 #### P03-T06 — Export được cấp quyền
 
-- [ ] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
+- [x] **VERIFIED** — chỉ đánh dấu sau khi đạt nghiệm thu.
 - **Áp dụng:** REQUIRED.
 - **Phạm vi:** Export được cấp quyền; tạo activity và lịch follow-up; yêu cầu trường bắt buộc theo stage.
 - **Đầu ra:** code/migration/API/UI hoặc tài liệu cần thiết đúng phạm vi; không tạo các loại artifact không liên quan.
@@ -957,9 +957,9 @@ Chọn task tiếp theo đủ dependency. Cập nhật bằng chứng và tiến
 
 ### Gate đóng P03
 
-- [ ] **P03-G01** — Ba ngành dùng cùng codebase và có quan hệ nghiệp vụ đúng.
-- [ ] **P03-G02** — List/Kanban/Form/import/export làm việc với database thật.
-- [ ] **P03-G03** — Stage validation, tenant và concurrent edits đạt checks.
+- [x] **P03-G01** — Ba ngành dùng cùng codebase và có quan hệ nghiệp vụ đúng.
+- [x] **P03-G02** — List/Kanban/Form/import/export làm việc với database thật.
+- [x] **P03-G03** — Stage validation, tenant và concurrent edits đạt checks.
 
 **Bàn giao P03:** ghi trạng thái phase, task đã verified, gate chưa đạt, blocker bên ngoài, commit và việc tiếp theo vào mục A cùng nhật ký.
 
@@ -1952,3 +1952,11 @@ Các nguồn sau đã dùng để đối chiếu plan ngày 29/11/2026. Khi impl
 - Live staging 18/18 PASS trên Cloudflare + Supabase thật, gồm ba ngành, hai application/learner, form contracts, version/bulk rollback, stage required fields, team/owner/tags/filter/sort/cursor, activity, export role gate và CSV provenance/convert/replay. Không gửi email; fixture workspaces suspend/users ban.
 - Generated types đã lấy từ schema staging sau migration 012. Bổ sung nhớ workspace theo từng user để reload giữ lựa chọn; query danh sách membership vẫn quyết định workspace hợp lệ. Local browser tạo workspace → owner → reload PASS. Thêm live browser gate qua tài khoản fixture có Auth/MFA thật; đang chờ bản persist-selection được deploy trước khi chạy.
 - Bổ sung lookup liên hệ tìm trên database khi tạo/sửa hồ sơ; không bị giới hạn ở 100 liên hệ tải ban đầu. Danh sách case lấy tên contact theo IDs của trang hiện tại. Giữ lựa chọn khi đổi tìm kiếm; local regression browser PASS. Form CRM và CSV sau thay lookup: 2 targeted browser PASS ở 1366. Chờ CI toàn bộ và live browser trên artifact mới.
+
+### 29/11/2026 — P03 VERIFIED, bàn giao CRM-first
+- Runtime 3050983: CI 46254205095 PASS (50 Vitest gồm 24 PostgreSQL, 45 desktop E2E), staging Deploy 46254416760 PASS toàn bộ dry-run/migrate/deploy/SHA/security smoke.
+- tests/live/supabase.mjs + tests/live/browser.mjs: 19 PASS, run 4bc5e4b9, Cloudflare/Supabase staging thật. Browser không route mocks: tài khoản fixture đã login/MFA thật → admin tạo workspace với owner → contact → case → sửa owner/tags → note → follow-up/complete → reload cùng workspace vẫn giữ nội dung. Đã xem test-results/live-crm-staging.png. Token chỉ trong disposable browser context, không log/ghi file; fixture cleanup suspend/ban hoàn tất, không email.
+- P03-T01–T06 và G01–G03 VERIFIED: ba packs v1 dùng cùng core; kịch bản/seed ba ngành tái lập trong live script và demoRows; hai application độc lập, hai learners/guardian, hai sales cases/contact; validation custom fields/relations/required stage, version conflicts, bulk rollback/replay và tenant checks đều đạt.
+- P02-T05/T06 và G02/G03 VERIFIED trong phạm vi manual provisioning: super admin AAL2, danh sách/tạo workspace, cấp account/link, role/quota/suspend, audit actor/workspace/action/outcome và explicit self membership. Support access phải là membership được cấp tường minh và có audit, không có tenant bypass. SMTP delivery/T02 và đầy đủ auth lifecycle/T03/G01 còn mở; P02 chưa đóng.
+- Dependency ngoại lệ C3 theo yêu cầu CRM-first: P03 dùng auth/RLS/membership/provisioning đã verified; SMTP và live AI/source không nằm trên đường chạy CRM. Không đóng P00/P04–P10 hoặc V1 đầy đủ bằng các synthetic fixtures này.
+- Bàn giao: docs/CRM_GUIDE.md; giới hạn import/bulk/export nêu rõ. Commit bằng chứng kế tiếp chỉ cập nhật tài liệu; phát hành cùng runtime đã kiểm chứng bằng pipeline main, không deploy local. Bước tiếp theo là pilot CRM với dữ liệu owner, SMTP/auth lifecycle và các gate AI/runtime còn mở.
