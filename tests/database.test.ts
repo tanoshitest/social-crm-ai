@@ -1386,6 +1386,40 @@ describe('Marketing editorial and publisher authority (local SQL, no live provid
       ).skip,
     ).toBe(true);
   });
+  it('defers a due schedule during a runtime outage and retains its next run for recovery', async () => {
+    const f = await editorialFixture();
+    const due = new Date(Date.now() - 1000).toISOString();
+    const schedule = await f.send('schedule.create', {
+      name: 'Outage fixture',
+      template: 'stale_followup',
+      config: { stale_days: 7, max_items: 5 },
+      timezone: 'Asia/Ho_Chi_Minh',
+      interval_minutes: 1440,
+      enabled: true,
+      next_run_at: due,
+    });
+    const claim = (await f.runtime('schedule.claim')) as unknown as { id: string; lease: string }[];
+    const own = claim.find((s) => s.id === schedule.id)!;
+    await jobAction('activate', null, { enabled: false });
+    await f.runtime('schedule.enqueue', schedule.id, {
+      lease: own.lease,
+      next_run_at: new Date(Date.now() + 86400000).toISOString(),
+    });
+    await serviceIdentity();
+    const row = (
+      await db.query<{ enabled: boolean; error_code: string; next_run_at: Date }>(
+        'select enabled,error_code,next_run_at from marketing_schedules where id=$1',
+        [schedule.id],
+      )
+    ).rows[0];
+    expect(row.enabled).toBe(true);
+    expect(row.error_code).toBe('runtime_unavailable');
+    expect(new Date(row.next_run_at).toISOString()).toBe(due);
+    await jobAction('activate', null, { enabled: true });
+    const retry = (await f.runtime('schedule.claim')) as unknown as { id: string; lease: string }[];
+    expect(retry.some((s) => s.id === schedule.id)).toBe(true);
+    await f.send('schedule.pause', { id: schedule.id });
+  });
   it('runs a paused schedule only by explicit run-now and cancels work after role revocation', async () => {
     const f = await editorialFixture();
     const schedule = await f.send('schedule.create', {

@@ -528,6 +528,69 @@ export type Database = {
           },
         ]
       }
+      channel_connections: {
+        Row: {
+          config: Json
+          created_at: string
+          error_code: string | null
+          id: string
+          kind: string
+          label: string
+          masked_key: string
+          next_sheet_row: number
+          owner_user_id: string
+          status: string
+          updated_at: string
+          version: number
+          workspace_id: string
+        }
+        Insert: {
+          config: Json
+          created_at?: string
+          error_code?: string | null
+          id: string
+          kind: string
+          label: string
+          masked_key: string
+          next_sheet_row?: number
+          owner_user_id: string
+          status?: string
+          updated_at?: string
+          version?: number
+          workspace_id: string
+        }
+        Update: {
+          config?: Json
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          kind?: string
+          label?: string
+          masked_key?: string
+          next_sheet_row?: number
+          owner_user_id?: string
+          status?: string
+          updated_at?: string
+          version?: number
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_connections_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_connections_workspace_id_owner_user_id_fkey"
+            columns: ["workspace_id", "owner_user_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+        ]
+      }
       cohorts: {
         Row: {
           course_id: string
@@ -788,6 +851,7 @@ export type Database = {
           id: string
           observed_at: string
           provenance: string
+          raw_metrics: Json
           reach: number | null
           source_url: string
           updated_at: string
@@ -801,6 +865,7 @@ export type Database = {
           id?: string
           observed_at: string
           provenance?: string
+          raw_metrics?: Json
           reach?: number | null
           source_url: string
           updated_at?: string
@@ -814,6 +879,7 @@ export type Database = {
           id?: string
           observed_at?: string
           provenance?: string
+          raw_metrics?: Json
           reach?: number | null
           source_url?: string
           updated_at?: string
@@ -1324,6 +1390,7 @@ export type Database = {
           connection_id: string | null
           created_at: string
           error_code: string | null
+          external_id: string | null
           finished_at: string | null
           id: string
           input: Json
@@ -1350,6 +1417,7 @@ export type Database = {
           connection_id?: string | null
           created_at?: string
           error_code?: string | null
+          external_id?: string | null
           finished_at?: string | null
           id?: string
           input: Json
@@ -1376,6 +1444,7 @@ export type Database = {
           connection_id?: string | null
           created_at?: string
           error_code?: string | null
+          external_id?: string | null
           finished_at?: string | null
           id?: string
           input?: Json
@@ -1467,6 +1536,360 @@ export type Database = {
           },
         ]
       }
+      marketing_approvals: {
+        Row: {
+          checksum: string
+          created_at: string
+          expires_at: string
+          id: string
+          phase: string
+          plan_id: string
+          plan_version: number
+          reviewer_id: string
+          target: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          checksum: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          phase: string
+          plan_id: string
+          plan_version: number
+          reviewer_id: string
+          target: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          checksum?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          phase?: string
+          plan_id?: string
+          plan_version?: number
+          reviewer_id?: string
+          target?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_approvals_workspace_id_plan_id_fkey"
+            columns: ["workspace_id", "plan_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_plans"
+            referencedColumns: ["workspace_id", "id"]
+          },
+        ]
+      }
+      marketing_plans: {
+        Row: {
+          actor_id: string
+          brand_profile_id: string
+          content_item_id: string | null
+          created_at: string
+          goal: string
+          id: string
+          provider_connection_id: string
+          quality: Json | null
+          remote_id: string | null
+          remote_url: string | null
+          source_ids: string[]
+          status: string
+          target_connection_id: string | null
+          title: string
+          topic: Json | null
+          updated_at: string
+          version: number
+          workspace_id: string
+        }
+        Insert: {
+          actor_id: string
+          brand_profile_id: string
+          content_item_id?: string | null
+          created_at?: string
+          goal: string
+          id?: string
+          provider_connection_id: string
+          quality?: Json | null
+          remote_id?: string | null
+          remote_url?: string | null
+          source_ids: string[]
+          status?: string
+          target_connection_id?: string | null
+          title: string
+          topic?: Json | null
+          updated_at?: string
+          version?: number
+          workspace_id: string
+        }
+        Update: {
+          actor_id?: string
+          brand_profile_id?: string
+          content_item_id?: string | null
+          created_at?: string
+          goal?: string
+          id?: string
+          provider_connection_id?: string
+          quality?: Json | null
+          remote_id?: string | null
+          remote_url?: string | null
+          source_ids?: string[]
+          status?: string
+          target_connection_id?: string | null
+          title?: string
+          topic?: Json | null
+          updated_at?: string
+          version?: number
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_plans_workspace_id_actor_id_fkey"
+            columns: ["workspace_id", "actor_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "marketing_plans_workspace_id_brand_profile_id_fkey"
+            columns: ["workspace_id", "brand_profile_id"]
+            isOneToOne: false
+            referencedRelation: "brand_profiles"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "marketing_plans_workspace_id_content_item_id_fkey"
+            columns: ["workspace_id", "content_item_id"]
+            isOneToOne: false
+            referencedRelation: "content_items"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "marketing_plans_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketing_plans_workspace_id_provider_connection_id_fkey"
+            columns: ["workspace_id", "provider_connection_id"]
+            isOneToOne: false
+            referencedRelation: "provider_connections"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "marketing_plans_workspace_id_target_connection_id_fkey"
+            columns: ["workspace_id", "target_connection_id"]
+            isOneToOne: false
+            referencedRelation: "channel_connections"
+            referencedColumns: ["workspace_id", "id"]
+          },
+        ]
+      }
+      marketing_reconciliations: {
+        Row: {
+          actor_id: string
+          actual_units: number
+          created_at: string
+          id: string
+          job_id: string
+          note: string
+          remote_id: string | null
+          resolution: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          actor_id: string
+          actual_units: number
+          created_at?: string
+          id?: string
+          job_id: string
+          note: string
+          remote_id?: string | null
+          resolution: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          actor_id?: string
+          actual_units?: number
+          created_at?: string
+          id?: string
+          job_id?: string
+          note?: string
+          remote_id?: string | null
+          resolution?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_reconciliations_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketing_reconciliations_workspace_id_job_id_fkey"
+            columns: ["workspace_id", "job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["workspace_id", "id"]
+          },
+        ]
+      }
+      marketing_schedules: {
+        Row: {
+          actor_id: string
+          config: Json
+          created_at: string
+          daily_at: string | null
+          enabled: boolean
+          error_code: string | null
+          id: string
+          interval_minutes: number
+          last_run_at: string | null
+          lease_token: string | null
+          lease_until: string | null
+          name: string
+          next_run_at: string
+          template: string
+          timezone: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          actor_id: string
+          config: Json
+          created_at?: string
+          daily_at?: string | null
+          enabled?: boolean
+          error_code?: string | null
+          id?: string
+          interval_minutes: number
+          last_run_at?: string | null
+          lease_token?: string | null
+          lease_until?: string | null
+          name: string
+          next_run_at: string
+          template: string
+          timezone: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          actor_id?: string
+          config?: Json
+          created_at?: string
+          daily_at?: string | null
+          enabled?: boolean
+          error_code?: string | null
+          id?: string
+          interval_minutes?: number
+          last_run_at?: string | null
+          lease_token?: string | null
+          lease_until?: string | null
+          name?: string
+          next_run_at?: string
+          template?: string
+          timezone?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_schedules_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      media_assets: {
+        Row: {
+          approved: boolean
+          checksum: string
+          created_at: string
+          created_by: string
+          id: string
+          job_id: string | null
+          kind: string
+          mime_type: string
+          name: string
+          object_key: string
+          plan_id: string | null
+          reviewed_by: string | null
+          size: number
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          approved?: boolean
+          checksum: string
+          created_at?: string
+          created_by: string
+          id: string
+          job_id?: string | null
+          kind: string
+          mime_type: string
+          name: string
+          object_key: string
+          plan_id?: string | null
+          reviewed_by?: string | null
+          size: number
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          approved?: boolean
+          checksum?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          job_id?: string | null
+          kind?: string
+          mime_type?: string
+          name?: string
+          object_key?: string
+          plan_id?: string | null
+          reviewed_by?: string | null
+          size?: number
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "media_assets_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "media_assets_workspace_id_job_id_fkey"
+            columns: ["workspace_id", "job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "media_assets_workspace_id_plan_id_fkey"
+            columns: ["workspace_id", "plan_id"]
+            isOneToOne: false
+            referencedRelation: "marketing_plans"
+            referencedColumns: ["workspace_id", "id"]
+          },
+        ]
+      }
       memberships: {
         Row: {
           created_at: string
@@ -1511,6 +1934,7 @@ export type Database = {
           engagement: number | null
           id: string
           observed_at: string
+          raw_metrics: Json
           reach: number | null
           source_item_id: string
           updated_at: string
@@ -1521,6 +1945,7 @@ export type Database = {
           engagement?: number | null
           id?: string
           observed_at: string
+          raw_metrics?: Json
           reach?: number | null
           source_item_id: string
           updated_at?: string
@@ -1531,6 +1956,7 @@ export type Database = {
           engagement?: number | null
           id?: string
           observed_at?: string
+          raw_metrics?: Json
           reach?: number | null
           source_item_id?: string
           updated_at?: string
@@ -1600,51 +2026,77 @@ export type Database = {
       }
       oauth_grants: {
         Row: {
+          bot_account_id: string | null
           client_id: string
+          client_name: string
           created_at: string
           expires_at: string
           id: string
+          key_id: string | null
           last_used_at: string | null
           resource: string
           revoked_at: string | null
           scopes: string[]
+          status: string
           updated_at: string
           user_id: string
           workspace_id: string
         }
         Insert: {
+          bot_account_id?: string | null
           client_id: string
+          client_name?: string
           created_at?: string
-          expires_at: string
+          expires_at?: string
           id?: string
+          key_id?: string | null
           last_used_at?: string | null
           resource: string
           revoked_at?: string | null
           scopes: string[]
+          status?: string
           updated_at?: string
           user_id: string
           workspace_id: string
         }
         Update: {
+          bot_account_id?: string | null
           client_id?: string
+          client_name?: string
           created_at?: string
           expires_at?: string
           id?: string
+          key_id?: string | null
           last_used_at?: string | null
           resource?: string
           revoked_at?: string | null
           scopes?: string[]
+          status?: string
           updated_at?: string
           user_id?: string
           workspace_id?: string
         }
         Relationships: [
           {
+            foreignKeyName: "oauth_grants_workspace_id_bot_account_id_fkey"
+            columns: ["workspace_id", "bot_account_id"]
+            isOneToOne: false
+            referencedRelation: "bot_accounts"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
             foreignKeyName: "oauth_grants_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "oauth_grants_workspace_id_key_id_fkey"
+            columns: ["workspace_id", "key_id"]
+            isOneToOne: false
+            referencedRelation: "api_keys"
+            referencedColumns: ["workspace_id", "id"]
           },
         ]
       }
@@ -2012,6 +2464,27 @@ export type Database = {
           },
         ]
       }
+      release_receipts: {
+        Row: {
+          environment: string
+          run_id: string
+          sha: string
+          verified_at: string
+        }
+        Insert: {
+          environment: string
+          run_id: string
+          sha: string
+          verified_at?: string
+        }
+        Update: {
+          environment?: string
+          run_id?: string
+          sha?: string
+          verified_at?: string
+        }
+        Relationships: []
+      }
       saved_views: {
         Row: {
           created_at: string
@@ -2325,6 +2798,66 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "source_items_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      source_watches: {
+        Row: {
+          actor_id: string
+          channel_id: string
+          created_at: string
+          cursor: string | null
+          error_code: string | null
+          id: string
+          keywords: string[]
+          label: string
+          last_sync_at: string | null
+          match: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          actor_id: string
+          channel_id: string
+          created_at?: string
+          cursor?: string | null
+          error_code?: string | null
+          id?: string
+          keywords: string[]
+          label: string
+          last_sync_at?: string | null
+          match: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          actor_id?: string
+          channel_id?: string
+          created_at?: string
+          cursor?: string | null
+          error_code?: string | null
+          id?: string
+          keywords?: string[]
+          label?: string
+          last_sync_at?: string | null
+          match?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "source_watches_workspace_id_channel_id_fkey"
+            columns: ["workspace_id", "channel_id"]
+            isOneToOne: false
+            referencedRelation: "channel_connections"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "source_watches_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -2792,6 +3325,26 @@ export type Database = {
         }
         Returns: Json
       }
+      marketing_mutate: {
+        Args: {
+          p_action: string
+          p_actor?: string
+          p_key: string
+          p_payload: Json
+          p_workspace: string
+        }
+        Returns: Json
+      }
+      oauth_consent: {
+        Args: {
+          p_approve: boolean
+          p_digest: string
+          p_scopes: string[]
+          p_workspace: string
+        }
+        Returns: Json
+      }
+      oauth_revoke: { Args: { p_id: string }; Returns: undefined }
       set_processing_policy: {
         Args: { p_payload: Json; p_workspace: string }
         Returns: Json
@@ -2806,6 +3359,14 @@ export type Database = {
         Returns: Json
       }
       trusted_jobs: {
+        Args: { p_action: string; p_id: string; p_payload: Json }
+        Returns: Json
+      }
+      trusted_marketing: {
+        Args: { p_action: string; p_id: string; p_payload: Json }
+        Returns: Json
+      }
+      trusted_oauth: {
         Args: { p_action: string; p_id: string; p_payload: Json }
         Returns: Json
       }
