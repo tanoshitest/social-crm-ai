@@ -1332,6 +1332,7 @@ export type Database = {
           lease_until: string | null
           max_attempts: number
           next_attempt_at: string
+          provider_started_at: string | null
           reservation_id: string | null
           result: Json | null
           schema_version: number
@@ -1357,6 +1358,7 @@ export type Database = {
           lease_until?: string | null
           max_attempts?: number
           next_attempt_at?: string
+          provider_started_at?: string | null
           reservation_id?: string | null
           result?: Json | null
           schema_version?: number
@@ -1382,6 +1384,7 @@ export type Database = {
           lease_until?: string | null
           max_attempts?: number
           next_attempt_at?: string
+          provider_started_at?: string | null
           reservation_id?: string | null
           result?: Json | null
           schema_version?: number
@@ -1826,6 +1829,84 @@ export type Database = {
         }
         Relationships: []
       }
+      processing_policies: {
+        Row: {
+          bot_account_id: string
+          brand_profile_id: string | null
+          connection_id: string
+          created_at: string
+          enabled: boolean
+          goal: string
+          last_error_code: string | null
+          owner_user_id: string
+          updated_at: string
+          version: number
+          workspace_id: string
+        }
+        Insert: {
+          bot_account_id: string
+          brand_profile_id?: string | null
+          connection_id: string
+          created_at?: string
+          enabled?: boolean
+          goal: string
+          last_error_code?: string | null
+          owner_user_id: string
+          updated_at?: string
+          version?: number
+          workspace_id: string
+        }
+        Update: {
+          bot_account_id?: string
+          brand_profile_id?: string | null
+          connection_id?: string
+          created_at?: string
+          enabled?: boolean
+          goal?: string
+          last_error_code?: string | null
+          owner_user_id?: string
+          updated_at?: string
+          version?: number
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "processing_policies_workspace_id_bot_account_id_fkey"
+            columns: ["workspace_id", "bot_account_id"]
+            isOneToOne: true
+            referencedRelation: "bot_accounts"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "processing_policies_workspace_id_brand_profile_id_fkey"
+            columns: ["workspace_id", "brand_profile_id"]
+            isOneToOne: false
+            referencedRelation: "brand_profiles"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "processing_policies_workspace_id_connection_id_fkey"
+            columns: ["workspace_id", "connection_id"]
+            isOneToOne: false
+            referencedRelation: "provider_connections"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "processing_policies_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "processing_policies_workspace_id_owner_user_id_fkey"
+            columns: ["workspace_id", "owner_user_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+        ]
+      }
       provider_connections: {
         Row: {
           created_at: string
@@ -2074,6 +2155,73 @@ export type Database = {
             columns: ["workspace_id", "source_item_id"]
             isOneToOne: true
             referencedRelation: "source_items"
+            referencedColumns: ["workspace_id", "id"]
+          },
+        ]
+      }
+      source_analyses: {
+        Row: {
+          actor_id: string
+          actor_type: string
+          brand_profile_id: string | null
+          created_at: string
+          id: string
+          job_id: string
+          model: string
+          prompt_version: string
+          result: Json
+          source_ids: string[]
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          actor_id: string
+          actor_type: string
+          brand_profile_id?: string | null
+          created_at?: string
+          id?: string
+          job_id: string
+          model: string
+          prompt_version?: string
+          result: Json
+          source_ids: string[]
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          actor_id?: string
+          actor_type?: string
+          brand_profile_id?: string | null
+          created_at?: string
+          id?: string
+          job_id?: string
+          model?: string
+          prompt_version?: string
+          result?: Json
+          source_ids?: string[]
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "source_analyses_workspace_id_brand_profile_id_fkey"
+            columns: ["workspace_id", "brand_profile_id"]
+            isOneToOne: false
+            referencedRelation: "brand_profiles"
+            referencedColumns: ["workspace_id", "id"]
+          },
+          {
+            foreignKeyName: "source_analyses_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "source_analyses_workspace_id_job_id_fkey"
+            columns: ["workspace_id", "job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
             referencedColumns: ["workspace_id", "id"]
           },
         ]
@@ -2633,6 +2781,7 @@ export type Database = {
         }
         Returns: Json
       }
+      job_runtime_available: { Args: never; Returns: boolean }
       list_crm_cases: {
         Args: {
           p_after: Json
@@ -2643,6 +2792,10 @@ export type Database = {
         }
         Returns: Json
       }
+      set_processing_policy: {
+        Args: { p_payload: Json; p_workspace: string }
+        Returns: Json
+      }
       trusted_integration: {
         Args: {
           p_action: string
@@ -2650,6 +2803,10 @@ export type Database = {
           p_payload: Json
           p_workspace: string
         }
+        Returns: Json
+      }
+      trusted_jobs: {
+        Args: { p_action: string; p_id: string; p_payload: Json }
         Returns: Json
       }
       workspace_team: { Args: { p_workspace: string }; Returns: Json }

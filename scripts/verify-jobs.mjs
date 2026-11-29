@@ -40,7 +40,8 @@ const rpc = (action, payload = {}) =>
   db('/rest/v1/rpc/trusted_jobs', 'POST', { p_action: action, p_id: null, p_payload: payload });
 let workspace,
   user,
-  passed = false;
+  passed = false,
+  cleanupFailed;
 try {
   if (env === 'production') {
     const staging = await fetch(
@@ -174,9 +175,20 @@ try {
       env +
       ')',
   );
+} catch (error) {
+  console.error('Queue gate failed: ' + error.message);
+  throw error;
 } finally {
-  if (!passed) await rpc('activate', { enabled: false });
-  if (workspace)
-    await db('/rest/v1/workspaces?id=eq.' + workspace, 'PATCH', { status: 'suspended' });
-  if (user) await db('/auth/v1/admin/users/' + user, 'PUT', { ban_duration: '876000h' });
+  const cleanup = await Promise.allSettled([
+    ...(!passed ? [rpc('activate', { enabled: false })] : []),
+    ...(workspace
+      ? [db('/rest/v1/workspaces?id=eq.' + workspace, 'PATCH', { status: 'suspended' })]
+      : []),
+    ...(user ? [db('/auth/v1/admin/users/' + user, 'PUT', { ban_duration: '876000h' })] : []),
+  ]);
+  const failures = cleanup.filter((result) => result.status === 'rejected');
+  for (const failure of failures)
+    console.error('Queue gate cleanup failed: ' + failure.reason.message);
+  cleanupFailed = failures.length > 0;
 }
+if (cleanupFailed) throw new Error('Queue fixture cleanup failed');
